@@ -37937,7 +37937,7 @@ claude:
     - echo "$AI_FLOW_INPUT for $AI_FLOW_CONTEXT on $AI_FLOW_EVENT"
     - >
       claude
-      -p "${AI_FLOW_INPUT:-'Review this MR and implement the requested changes'}"
+      -p "Task: ${AI_FLOW_INPUT:-'Review this MR and implement the requested changes'}"
       --permission-mode acceptEdits
       --allowedTools "Bash Read Edit Write mcp__gitlab"
       --debug
@@ -38110,7 +38110,7 @@ claude-bedrock:
     - /bin/gitlab-mcp-server || true
     - >
       claude
-      -p "${AI_FLOW_INPUT:-'Implement the requested changes and open an MR'}"
+      -p "Task: ${AI_FLOW_INPUT:-'Implement the requested changes and open an MR'}"
       --permission-mode acceptEdits
       --allowedTools "Bash Read Edit Write mcp__gitlab"
       --debug
@@ -38183,7 +38183,7 @@ claude-vertex:
     - >
       CLOUD_ML_REGION="${CLOUD_ML_REGION:-us-east5}"
       claude
-      -p "${AI_FLOW_INPUT:-'Review and update code as requested'}"
+      -p "Task: ${AI_FLOW_INPUT:-'Review and update code as requested'}"
       --permission-mode acceptEdits
       --allowedTools "Bash Read Edit Write mcp__gitlab"
       --debug
@@ -39160,7 +39160,10 @@ Save this to `.claude/hooks/protect-files.sh`:
 # protect-files.sh
 
 INPUT=$(cat)
-FILE_PATH=$(echo "$INPUT" | jq -r '.tool_input.file_path // empty')
+
+# Exit 2 if jq can't read the input.
+# A missing file_path becomes an empty string, so the script doesn't block the call.
+FILE_PATH=$(echo "$INPUT" | jq -er '.tool_input.file_path // ""') || { echo "Blocked: can't read hook input" >&2; exit 2; }
 
 # Normalize Windows backslash separators so the patterns below match
 FILE_PATH="${FILE_PATH//\\//}"
@@ -39209,7 +39212,7 @@ Add a `PreToolUse` hook to `.claude/settings.json` that runs the script before a
 
 **4. Test the hook**
 
-Ask Claude to add a comment to your `.env` file. Claude Code blocks the edit before it runs and passes the script's `Blocked:` message to Claude as feedback.
+Ask Claude to add a comment to your `.env` file. Claude Code blocks the edit before it runs and passes the script's `matches protected pattern` message to Claude as feedback.
 
 Claude can still change the protected files with shell commands. To block some of those commands, add an [`Edit` deny rule](/docs/en/permissions#what-read-and-edit-rules-cover) per path under `permissions.deny` in `.claude/settings.json`, like `Edit(/.env)` for the project root's `.env`.
 
@@ -39485,7 +39488,10 @@ Your script tells Claude Code what to do next by writing to stdout or stderr and
 ```bash theme={null}
 #!/bin/bash
 INPUT=$(cat)
-COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command')
+
+# Exit 2 if jq can't read the input.
+# A missing command becomes an empty string, so the script makes no decision.
+COMMAND=$(echo "$INPUT" | jq -er '.tool_input.command // ""') || { echo "Blocked: can't read hook input" >&2; exit 2; }
 
 if echo "$COMMAND" | grep -q "drop table"; then
   echo "Blocked: dropping tables is not allowed" >&2  # stderr becomes Claude's feedback
@@ -51586,7 +51592,10 @@ Claude Code [passes hook input as JSON](/docs/en/hooks#pretooluse-input) via std
 # ./scripts/validate-readonly-query.sh
 
 INPUT=$(cat)
-COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command // empty')
+
+# Exit 2 if jq can't read the input.
+# A missing command becomes an empty string, so the script doesn't block the call.
+COMMAND=$(echo "$INPUT" | jq -er '.tool_input.command // ""') || { echo "Blocked: can't read hook input" >&2; exit 2; }
 
 # Block SQL write operations (case-insensitive)
 if echo "$COMMAND" | grep -iE '\b(INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE)\b' > /dev/null; then
@@ -52327,7 +52336,9 @@ Create the validation script anywhere in your project. The path must match the `
 INPUT=$(cat)
 
 # Extract the command field from tool_input using jq
-COMMAND=$(echo "$INPUT" | jq -r '.tool_input.command // empty')
+# Exit 2 if jq can't read the input.
+# A missing command becomes an empty string, so the script doesn't block the call.
+COMMAND=$(echo "$INPUT" | jq -er '.tool_input.command // ""') || { echo "Blocked: can't read hook input" >&2; exit 2; }
 
 if [ -z "$COMMAND" ]; then
   exit 0
@@ -54381,6 +54392,56 @@ In the chat panel, the extension withholds selected text from some files:
 * The same applies to a file git ignores, as long as VS Code's `search.useIgnoreFiles` setting and the extension's [`respectGitIgnore` setting](#extension-settings) are both on, which is the default.
 
 This filter covers the chat panel only. When Claude Code runs in the integrated terminal, Claude can receive text you select in these files. To keep a file's contents from Claude there, add a [`Read` deny rule](/docs/en/permissions#read-and-edit).
+
+### Let Claude read your terminal commands and open tabs
+
+In the chat panel, Claude can look up what you ran in VS Code's integrated terminal and which files you have open. For example, you can ask "why did my build fail?" without pasting the output. Requires extension version 2.1.339 or later.
+
+Claude looks up your terminal commands and open tabs with two tools, which [aren't available in every session](#troubleshoot-access-to-your-terminal-and-tabs):
+
+| Tool | What Claude receives |
+| - | - |
+| `mcp__claude-vscode__getTerminalCommands` | Recent commands started in a workspace folder, in terminals that are still open, with their exit codes and the end of their output |
+| `mcp__claude-vscode__getOpenEditors` | The paths of the workspace files in your editor tabs, the line numbers in view, and which files have unsaved changes |
+
+#### Control access to your terminal and tabs
+
+To have Claude ask before it reads your terminal or lists your tabs, add an `ask` [permission rule](/docs/en/permissions#mcp) for the tool. To turn a tool off, add a `deny` rule.
+
+With this `~/.claude/settings.json`, Claude asks before it reads your terminal and can't list your tabs:
+
+```json theme={null}
+{
+  "permissions": {
+    "ask": ["mcp__claude-vscode__getTerminalCommands"],
+    "deny": ["mcp__claude-vscode__getOpenEditors"]
+  }
+}
+```
+
+Your active file and selection reach Claude separately from these tools. To stop that, [keep your selection and open file out of your messages](#keep-your-selection-and-open-file-out-of-your-messages).
+
+#### When Claude asks to read your terminal or list your tabs
+
+Without an `ask` or `deny` rule for the tool, whether Claude asks before it reads your terminal or lists your tabs depends on your [permission mode](/docs/en/permission-modes):
+
+* **Manual or Accept edits**: Claude asks by default. The **Allow reading this terminal text?** prompt shows the text Claude would receive.
+* **Auto, Plan, or Bypass permissions**: Claude might not ask. If you have a [`Read` deny rule](/docs/en/permissions#read-and-edit), it asks before it reads your terminal.
+
+> [!WARNING]
+>
+> The `getTerminalCommands` tool masks likely secrets but can miss some. The text it reads can include file contents you printed in the terminal, even from a file that a `Read` rule denies.
+>
+> [Hooks](/docs/en/hooks) on the `Read` tool and the [sandbox](/docs/en/sandboxing) don't apply to that text. If you use them to hide files, [add an `ask` rule](#control-access-to-your-terminal-and-tabs) for `mcp__claude-vscode__getTerminalCommands`.
+
+#### Troubleshoot access to your terminal and tabs
+
+If Claude can't see your terminal commands or open tabs, check for these common causes:
+
+* **No shell integration**: Claude can't look up commands in a terminal without VS Code's [shell integration](https://code.visualstudio.com/docs/terminal/shell-integration), such as Command Prompt or Windows PowerShell under its default execution policy. For those terminals, [include the output with `@terminal`](#include-terminal-output-in-prompts).
+* **Attach Open File is off**: Claude can't list your tabs while the [Attach Open File setting](#keep-your-selection-and-open-file-out-of-your-messages) is off
+* **No feature flags**: the `getTerminalCommands` and `getOpenEditors` tools are unavailable in a session that [doesn't fetch feature flags](/docs/en/env-vars#features-that-need-feature-flag-fetching), such as one on Amazon Bedrock
+* **A process wrapper is set**: both tools are unavailable when you set the [`claudeProcessWrapper` extension setting](#extension-settings)
 
 ### LaTeX math in responses
 
@@ -71393,6 +71454,17 @@ The command and the flag accept a window size of 100K tokens or more, in any of 
 
 Whichever way you set the window, Claude Code caps it at the model's context window.
 
+#### Save an auto-compact window for cloud sessions
+
+To set the auto-compact window for your [cloud sessions](/docs/en/claude-code-on-the-web), run [`/autocompact`](#set-the-auto-compact-window) with a size during a terminal, VS Code, [Desktop app](/docs/en/desktop), or claude.ai/code session. If you're signed in with a claude.ai subscription, Claude Code saves the size to your account for the current model.
+
+Run the command outside a [project thread](/docs/en/claude-projects), in a session where the `CLAUDE_CODE_AUTO_COMPACT_WINDOW` environment variable is unset. In the terminal or VS Code, use Claude Code v2.1.340 or later with [feature-flag fetching](/docs/en/env-vars#features-that-need-feature-flag-fetching) on. To clear the current model's saved size, run `/autocompact auto`.
+
+Whether a cloud session uses the size saved to your account depends on the session type:
+
+* **Most cloud sessions you start, such as from claude.ai/code**: these sessions use the size saved to your account unless it's overridden, such as in the repository's `.claude/settings.json` or with the [cloud environment's](/docs/en/cloud-environments#set-environment-variables) `CLAUDE_CODE_AUTO_COMPACT_WINDOW` variable
+* **[Project threads](/docs/en/claude-projects), [cloud scheduled tasks](/docs/en/routines), and [self-hosted sessions](/docs/en/self-hosted-environments)**: these sessions don't use the size saved to your account
+
 #### Values and warnings for `CLAUDE_CODE_AUTO_COMPACT_WINDOW`
 
 A warning that quotes your `CLAUDE_CODE_AUTO_COMPACT_WINDOW` value means your session isn't using the value as you set it. To stop the warning, set a number such as `CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000`. On Claude Code v2.1.304 or later, you can also write the number with `k` for thousands or `M` for millions, as in `200k` or `1M`.
@@ -71438,7 +71510,7 @@ On `auto` at 400K, compaction runs at about 367K tokens.
 
   If a computer that runs the Desktop app has no managed settings yet, also set [`parentSettingsBehavior`](/docs/en/settings-reference#parentsettingsbehavior) to `"merge"` so [Desktop's own policy](/docs/en/managed-settings#let-an-embedding-host-add-policy) still applies. If Desktop users on Windows work in WSL, also [allow WSL sessions](/docs/en/admin-setup#wsl-sessions-in-claude-code-desktop), which Desktop turns off on managed devices.
 
-* **Use the full 1M in cloud sessions**: run `/autocompact 1M` for the current [cloud session](/docs/en/claude-code-on-the-web#manage-context). For later sessions on one repository, commit the same `modelSettings` entry to its `.claude/settings.json`. Or add `CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000` to your cloud environment's [variables](/docs/en/cloud-environments#set-environment-variables), which applies to every model. A [project's threads](/docs/en/claude-projects#choose-models-and-let-claude-manage-context) keep their own window.
+* **Use the full 1M in cloud sessions**: run `/autocompact 1M` in a [cloud session](/docs/en/claude-code-on-the-web#manage-context). See [when the command also saves the size for later cloud sessions](#save-a-window-for-cloud-sessions). For later sessions on one repository, commit the same `modelSettings` entry to its `.claude/settings.json`. You can also add `CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000` to your cloud environment's [variables](/docs/en/cloud-environments#set-environment-variables), which applies to every model. A [project's threads](/docs/en/claude-projects#choose-models-and-let-claude-manage-context) keep their own window.
 
 * **Set a size for every model or in scripts**: see [Set the auto-compact window](#set-the-auto-compact-window).
 
@@ -71456,7 +71528,9 @@ If you see a prompt titled **Autocompact now defaults to 400k tokens**, choose w
 | **Apply** for the current model only | That model moves to `auto`. The others keep their saved size, or get 1M saved if they were on `auto`. |
 | **Keep** | Your saved sizes stay, and models in your `/model` picker that were on `auto` get 1M saved. When you switch to a model version released later, you have no saved size for it. |
 
-If you close the prompt, no setting changes, so models on `auto` compact near 400K. In a cloud session, your answer lasts for that session. To change your answer later, run `/autocompact 1M` or `/autocompact auto` for the model you're using.
+If you close the prompt, no setting changes, so models on `auto` compact near 400K. To change your answer later, run `/autocompact 1M` or `/autocompact auto` for the model you're using.
+
+If you're signed in with a claude.ai subscription, your **Apply** or **Keep** answer can carry over to your cloud sessions. If a new cloud session doesn't follow your answer, [save or clear the auto-compact window for cloud sessions](#save-a-window-for-cloud-sessions).
 
 #### Sessions that run past 400K by default
 
@@ -129092,6 +129166,7 @@ With fetching off, you can't:
 * Run [`/claude-approvals`](/docs/en/commands)
 * Run [`/access`](/docs/en/commands)
 * Automatically sync the [skills](/docs/en/skills#where-synced-skills-load) and [plugins](/docs/en/plugins/loading#synced-plugins) enabled for your claude.ai account into your terminal sessions
+* [Save an auto-compact window for cloud sessions](/docs/en/model-config#save-a-window-for-cloud-sessions) from the terminal or VS Code
 * Turn on the [You should know mod](/docs/en/interactive-mode#you-should-know-suggestions)
 * Send files to a connector with [file transfers](/docs/en/mcp#send-files-to-a-connector) in a local session
 * Use [the advisor tool](/docs/en/advisor#requirements), except with Claude Code v2.1.300 or later on Claude Platform on AWS or [Claude Models on Google Cloud (Anthropic managed)](/docs/en/feature-availability#availability-by-model-provider)
@@ -129616,7 +129691,13 @@ To see how the event, the matcher, and the handler fit together, consider this `
 > ```bash theme={null}
 > #!/bin/bash
 > # .claude/hooks/block-rm.sh
-> COMMAND=$(jq -r '.tool_input.command')
+>
+> # Deny the tool call if jq can't read the input.
+> # A missing command becomes an empty string, so the script makes no decision.
+> COMMAND=$(jq -er '.tool_input.command // ""') || {
+>   echo '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "Hook could not read its input"}}'
+>   exit 0
+> }
 >
 > if echo "$COMMAND" | grep -q 'rm -rf'; then
 >   jq -n '{
@@ -129681,7 +129762,15 @@ To see how the event, the matcher, and the handler fit together, consider this `
 >
 > ```powershell theme={null}
 > # .claude/hooks/block-rm.ps1
-> $callInput = [Console]::In.ReadToEnd() | ConvertFrom-Json
+>
+> # Deny the tool call if PowerShell can't read the input.
+> $callInput = $null
+> try { $callInput = [Console]::In.ReadToEnd() | ConvertFrom-Json -ErrorAction Stop } catch {}
+> if ($null -eq $callInput) {
+>   '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "Hook could not read its input"}}'
+>   exit 0
+> }
+>
 > $command = $callInput.tool_input.command
 >
 > if ($command -match 'rm -rf|Remove-Item.*-Recurse') {
@@ -130375,13 +130464,16 @@ Exit code 2 still blocks with most JSON your hook prints:
 * **Other JSON that passes schema validation**: Claude Code still reads the [JSON output](#json-output) fields. Even a `permissionDecision` of `"allow"` doesn't let the action through. On `Elicitation` and `ElicitationResult`, an exit-2 hook's `hookSpecificOutput` is ignored.
 * **JSON that fails schema validation**: the hook still blocks. Claude Code uses your stderr as the blocking reason and records the validation failure in the debug log.
 
-This script blocks `rm` commands by exiting 2 and leaves every other command to the normal permission flow:
+This script exits 2 to block commands that start with `rm` and any input it can't read with `jq`, and leaves every other command to the normal permission flow:
 
 ```bash theme={null}
 #!/bin/bash
 # Reads JSON input from stdin, checks the command
 input=$(cat)
-command=$(jq -r '.tool_input.command' <<<"$input")
+
+# Exit 2 if jq can't read the input.
+# A missing command becomes an empty string, so the script makes no decision.
+command=$(jq -er '.tool_input.command // ""' <<<"$input") || { echo "Blocked: can't read hook input" >&2; exit 2; }
 
 if [[ "$command" == rm* ]]; then
   echo "Blocked: rm commands are not allowed" >&2
@@ -133091,11 +133183,17 @@ Claude Code compares the matcher against the canonical name of the model the ses
 
 When Claude Code can't determine a canonical name for the target, for example a custom model ID that only your [LLM gateway](/docs/en/llm-gateway) knows, it runs every PreModelSwitch hook regardless of matcher. A hook that blocks should therefore check `to_model` from its input rather than rely on the matcher alone.
 
-Write the matcher as an exact name, a `|`-separated list such as `claude-opus-4-6|claude-opus-5`, or a regular expression such as `.*opus.*`. This example uses an exact-name matcher and also checks `to_model` from the hook input, so it refuses a switch to Opus 4.6 by exiting with code 2 and lets any other target through:
+Write the matcher in one of these forms:
+
+* An exact name
+* A `|`-separated list such as `claude-opus-4-6|claude-opus-5`
+* A regular expression such as `.*opus.*`
+
+This example uses an exact-name matcher and also checks `to_model` from the hook input, so it refuses a switch to a model ID that contains `opus-4-6` by exiting with code 2:
 
 > [tab] macOS/Linux
 >
-> The command checks `to_model` with `jq`:
+> The command reads `to_model` with `jq` and blocks the switch if `jq` can't read the input:
 >
 > ```json theme={null}
 > {
@@ -133106,7 +133204,7 @@ Write the matcher as an exact name, a `|`-separated list such as `claude-opus-4-
 >         "hooks": [
 >           {
 >             "type": "command",
->             "command": "jq -e '.to_model | test(\"opus-4-6\")' > /dev/null && { echo 'Opus 4.6 is retired for this project. Use a newer model.' >&2; exit 2; }; exit 0"
+>             "command": "TO_MODEL=$(jq -er '.to_model // \"\"') || { echo \"Blocked: can't read hook input\" >&2; exit 2; }; case \"$TO_MODEL\" in *opus-4-6*) echo 'Opus 4.6 is retired for this project. Use a newer model.' >&2; exit 2;; esac"
 >           }
 >         ]
 >       }
@@ -133147,7 +133245,14 @@ Write the matcher as an exact name, a `|`-separated list such as `claude-opus-4-
 > Save this script to `.claude/hooks/block-opus-46.ps1` in your project:
 >
 > ```powershell theme={null}
-> $hookInput = [Console]::In.ReadToEnd() | ConvertFrom-Json
+> # Exit 2 if PowerShell can't read the input.
+> $hookInput = $null
+> try { $hookInput = [Console]::In.ReadToEnd() | ConvertFrom-Json -ErrorAction Stop } catch {}
+> if ($null -eq $hookInput) {
+>   [Console]::Error.WriteLine("Blocked: can't read hook input")
+>   exit 2
+> }
+>
 > if ($hookInput.to_model -match 'opus-4-6') {
 >   [Console]::Error.WriteLine('Opus 4.6 is retired for this project. Use a newer model.')
 >   exit 2
@@ -133422,14 +133527,20 @@ Your hook can also decline in these ways. The server receives the same `decline`
 
 When several hooks match the same request, a decline from one of them overrides an `accept` or `cancel` from another.
 
-This script declines URL-mode requests and leaves form requests to the dialog:
+This script declines URL-mode requests and any request it can't read, and leaves form requests to the dialog:
 
 ```bash theme={null}
 #!/bin/bash
-if [ "$(jq -r '.mode')" = "url" ]; then
+# Exit 2 if jq can't read the input.
+# A missing mode becomes an empty string, so the script leaves the request to the dialog.
+MODE=$(jq -er '.mode // ""') || exit 2
+
+if [ "$MODE" = "url" ]; then
   exit 2
 fi
 ```
+
+Install `jq` before you use this script. Without it, the script declines every request it receives.
 
 Neither the user nor the server sees why your hook declined, because Claude Code doesn't show your stderr or your `reason`.
 
@@ -136604,6 +136715,17 @@ The command and the flag accept a window size of 100K tokens or more, in any of 
 
 Whichever way you set the window, Claude Code caps it at the model's context window.
 
+#### Save an auto-compact window for cloud sessions
+
+To set the auto-compact window for your [cloud sessions](/docs/en/claude-code-on-the-web), run [`/autocompact`](#set-the-auto-compact-window) with a size during a terminal, VS Code, [Desktop app](/docs/en/desktop), or claude.ai/code session. If you're signed in with a claude.ai subscription, Claude Code saves the size to your account for the current model.
+
+Run the command outside a [project thread](/docs/en/claude-projects), in a session where the `CLAUDE_CODE_AUTO_COMPACT_WINDOW` environment variable is unset. In the terminal or VS Code, use Claude Code v2.1.340 or later with [feature-flag fetching](/docs/en/env-vars#features-that-need-feature-flag-fetching) on. To clear the current model's saved size, run `/autocompact auto`.
+
+Whether a cloud session uses the size saved to your account depends on the session type:
+
+* **Most cloud sessions you start, such as from claude.ai/code**: these sessions use the size saved to your account unless it's overridden, such as in the repository's `.claude/settings.json` or with the [cloud environment's](/docs/en/cloud-environments#set-environment-variables) `CLAUDE_CODE_AUTO_COMPACT_WINDOW` variable
+* **[Project threads](/docs/en/claude-projects), [cloud scheduled tasks](/docs/en/routines), and [self-hosted sessions](/docs/en/self-hosted-environments)**: these sessions don't use the size saved to your account
+
 #### Values and warnings for `CLAUDE_CODE_AUTO_COMPACT_WINDOW`
 
 A warning that quotes your `CLAUDE_CODE_AUTO_COMPACT_WINDOW` value means your session isn't using the value as you set it. To stop the warning, set a number such as `CLAUDE_CODE_AUTO_COMPACT_WINDOW=200000`. On Claude Code v2.1.304 or later, you can also write the number with `k` for thousands or `M` for millions, as in `200k` or `1M`.
@@ -136649,7 +136771,7 @@ On `auto` at 400K, compaction runs at about 367K tokens.
 
   If a computer that runs the Desktop app has no managed settings yet, also set [`parentSettingsBehavior`](/docs/en/settings-reference#parentsettingsbehavior) to `"merge"` so [Desktop's own policy](/docs/en/managed-settings#let-an-embedding-host-add-policy) still applies. If Desktop users on Windows work in WSL, also [allow WSL sessions](/docs/en/admin-setup#wsl-sessions-in-claude-code-desktop), which Desktop turns off on managed devices.
 
-* **Use the full 1M in cloud sessions**: run `/autocompact 1M` for the current [cloud session](/docs/en/claude-code-on-the-web#manage-context). For later sessions on one repository, commit the same `modelSettings` entry to its `.claude/settings.json`. Or add `CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000` to your cloud environment's [variables](/docs/en/cloud-environments#set-environment-variables), which applies to every model. A [project's threads](/docs/en/claude-projects#choose-models-and-let-claude-manage-context) keep their own window.
+* **Use the full 1M in cloud sessions**: run `/autocompact 1M` in a [cloud session](/docs/en/claude-code-on-the-web#manage-context). See [when the command also saves the size for later cloud sessions](#save-a-window-for-cloud-sessions). For later sessions on one repository, commit the same `modelSettings` entry to its `.claude/settings.json`. You can also add `CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000` to your cloud environment's [variables](/docs/en/cloud-environments#set-environment-variables), which applies to every model. A [project's threads](/docs/en/claude-projects#choose-models-and-let-claude-manage-context) keep their own window.
 
 * **Set a size for every model or in scripts**: see [Set the auto-compact window](#set-the-auto-compact-window).
 
@@ -136667,7 +136789,9 @@ If you see a prompt titled **Autocompact now defaults to 400k tokens**, choose w
 | **Apply** for the current model only | That model moves to `auto`. The others keep their saved size, or get 1M saved if they were on `auto`. |
 | **Keep** | Your saved sizes stay, and models in your `/model` picker that were on `auto` get 1M saved. When you switch to a model version released later, you have no saved size for it. |
 
-If you close the prompt, no setting changes, so models on `auto` compact near 400K. In a cloud session, your answer lasts for that session. To change your answer later, run `/autocompact 1M` or `/autocompact auto` for the model you're using.
+If you close the prompt, no setting changes, so models on `auto` compact near 400K. To change your answer later, run `/autocompact 1M` or `/autocompact auto` for the model you're using.
+
+If you're signed in with a claude.ai subscription, your **Apply** or **Keep** answer can carry over to your cloud sessions. If a new cloud session doesn't follow your answer, [save or clear the auto-compact window for cloud sessions](#save-a-window-for-cloud-sessions).
 
 #### Sessions that run past 400K by default
 
