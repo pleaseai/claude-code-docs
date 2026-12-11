@@ -20717,6 +20717,8 @@ Use channels to push messages, alerts, and webhooks into your Claude Code sessio
 > [!NOTE]
 >
 > Channels are in [research preview](#research-preview). They require Anthropic authentication through claude.ai or a Console API key, and are not available on Amazon Bedrock, Google Cloud's Agent Platform, or Microsoft Foundry. Team and Enterprise organizations must [explicitly enable them](#enterprise-controls).
+>
+> To use channels, keep [feature-flag fetching](/docs/en/env-vars#features-that-need-feature-flag-fetching) on.
 
 A channel is an MCP server that pushes events into your running Claude Code session, so Claude can react to things that happen while you're not at the terminal. Channels can be two-way: Claude reads the event and replies back through the same channel, like a chat bridge. Events only arrive while the session is open, so for an always-on setup you run Claude in a background process or persistent terminal.
 
@@ -22576,7 +22578,7 @@ At [claude.ai/code](https://claude.ai/code) or in the Code tab of the desktop ap
 Scope the project to one stream of work you'll keep adding to, such as everything it takes to keep one API under its latency target. [When to use a project](#when-to-use-a-project) has more examples. Then fill in the dialog's fields:
 
 * **Name**: how the project appears in the **Projects** list.
-* **What do you want to work on?** (optional): one line that becomes the project's goal, such as "Hold p95 API latency under 200 ms". Claude in the conversation works toward it. Without a goal, Claude works from the tasks you send, and you can add a goal later in **Project settings > General**.
+* **What do you want to work on?** (optional): one line that becomes the project's goal, such as "Hold p95 API latency under 200 ms". Claude in the conversation works toward it. You can add a goal later in **Project settings > Memory**.
 * **Context** (optional): the GitHub repositories this project works on, plus any files, folders, or Google Drive folders threads should read. Click **+** for each. Add the repositories most tasks need rather than every one the work might touch; [Decide which repositories to add](#decide-which-repositories-to-add) covers the choice, and you can add more later in **Project settings > Environment**.
 * **Project coordinator**: if you see this toggle, leave it on. If you turn it off, you create a [classic project](#classic-projects).
 
@@ -22794,8 +22796,8 @@ Project memory, project instructions, and the project's repositories, files, and
 | Context | What it carries | How you set it |
 | :- | :- | :- |
 | Project memory | Notes Claude keeps about the project, such as requirements, decisions, and pitfalls, stored as files. Every cloud thread reads the index file `MEMORY.md` when it starts and opens the other files when it needs them | Ask Claude in the project conversation or any cloud thread to remember a requirement, a decision, or a pitfall, or to forget one. Read the files, or delete any except `MEMORY.md`, in **Project settings > Memory** |
-| Project instructions | Text sent to each new thread and to Claude in the project conversation, up to 16,000 characters. [Write project instructions](#write-project-instructions) covers what to put in it | **Project settings > Memory > Project instructions**, or ask Claude to change the instructions |
-| Repositories, files, and environment | The repositories every cloud thread clones, the folders and files it can read under `/mnt/project-files`, and the cloud environment it runs in | Repositories and environment in **Project settings > Environment**, or ask Claude in the conversation to add a repository to the project. [Files and folders](#add-files-and-folders) from **Add context** in the project's [**Context** tab](#see-what-needs-you-in-overview) |
+| Project instructions | Text sent to each new thread and to Claude in the project conversation, up to 16,000 characters. [Write project instructions](#write-project-instructions) covers what to put in it | **Project settings > General > Project instructions**, or ask Claude to change the instructions |
+| Repositories, files, and environment | The repositories every cloud thread clones, the folders and files it can read under `/mnt/project-files`, and the cloud environment it runs in | Repositories and environment in **Project settings > Environment**, or ask Claude in the conversation to add a repository to the project. [Files and folders](#add-files-and-folders) in the project's [**Context** tab](#see-what-needs-you-in-overview) |
 
 **Project settings > Memory** lists these files under **Auto memory**, because Claude writes them itself as it works in the project. They're separate from the [auto memory](/docs/en/memory) Claude Code keeps on your machine, even though both use a `MEMORY.md` index. Project memory is also separate from the `CLAUDE.md` files in the project's repositories. Each cloud thread still reads those `CLAUDE.md` files from its clone when it starts, so put instructions about a repository in its `CLAUDE.md` and notes about the project in project memory.
 
@@ -22803,7 +22805,7 @@ If memory is off in your [claude.ai settings](https://claude.ai/settings/capabil
 
 ### Write project instructions
 
-Project instructions are the brief every new thread starts from. Click the gear in the project header to open **Project settings**, then go to **Memory > Project instructions**. A useful brief covers:
+Project instructions are the brief every new thread starts from. Click the gear in the project header to open **Project settings**, then go to **General > Project instructions**. A useful brief covers:
 
 * What the project is for
 * Where the work happens: which repositories, which branch to start from, how to name pull requests
@@ -22837,7 +22839,7 @@ For a project that spans many repositories, such as one feature with server, web
 
 ### Add files and folders
 
-Add the files and folders you want threads to read in the **New project** dialog's **Context** field, or afterward with **Add context** in the project's [**Context** tab](#see-what-needs-you-in-overview). These limits apply to what you add:
+To give threads files and folders to read, add them in the **New project** dialog's **Context** field, or afterward in the project's [**Context** tab](#see-what-needs-you-in-overview). These limits apply to what you add:
 
 * **Files you upload at claude.ai/code or in the desktop app**: up to 1,000 files and 2 GB at a time, with a single file up to 480 MB.
 * **Folders you upload**: hidden files and `node_modules` aren't added. A project holds up to 10 folders and Google Drive folders combined, and single files don't count toward that limit.
@@ -22889,10 +22891,11 @@ Settings save as you change them; a text field you're editing, such as the goal 
 
 | Setting | Section | What it controls |
 | :- | :- | :- |
-| Name, icon, and goal | General | The project's name and icon in the sidebar, and its one-line goal |
+| Name and icon | General | The project's name and icon in the sidebar |
+| Initial goal | Memory | The project's one-line goal |
 | Coordinator | General | The model for Claude in the project conversation |
 | Threads | General | The model and [effort level](/docs/en/model-config#adjust-effort-level) for new threads |
-| Project instructions | Memory | [Standing rules](#give-a-project-standing-context) every new thread receives |
+| Project instructions | General | [Standing rules](#give-a-project-standing-context) every new thread receives |
 | Repositories in every thread | Environment | The repositories new cloud threads clone |
 | Cloud environment | Environment | The [cloud environment](#choose-an-environment-for-threads) new cloud threads run in |
 | Usage | Usage | [Token use](#usage-and-cost) by thread |
@@ -28945,7 +28948,10 @@ If you see `Error 403: Forbidden` or other authentication failures when using th
 If the app opens but shows a blank or unresponsive screen:
 
 1. Restart the app.
-2. Check for pending updates. On macOS and Windows the app auto-updates on launch; on Linux, update through apt as described in [Claude Desktop on Linux](/docs/en/desktop-linux).
+2. Check for updates, then restart when the update is ready:
+   * **macOS**: select **Claude > Check for Updates…** in the menu bar
+   * **Windows**: press the **Alt** key and select **Help > Check for Updates…** in the menu
+   * **Linux**: [update with apt](/docs/en/desktop-linux#update)
 3. On a managed network, confirm your firewall allows the CDN hosts in [network access requirements](#network-access-requirements).
 4. On Windows, check Event Viewer for crash logs under **Windows Logs → Application**.
 
@@ -36983,7 +36989,6 @@ Some features can seem similar. For a deeper walkthrough of choosing between the
 > | Aspect | CLAUDE.md | Skill |
 > | - | - | - |
 > | **Loads** | Every session, automatically | On demand |
-> | **Can include files** | Yes, with `@path` imports | Yes, with `@path` imports |
 > | **Can trigger workflows** | No | Yes, with `/<name>` |
 > | **Best for** | "Always do X" rules | Reference material, invocable workflows |
 >
@@ -41449,7 +41454,7 @@ claude mcp add --transport sse private-api https://api.company.com/sse \
 
 Stdio servers run as local processes on your machine. They're ideal for tools that need direct system access or custom scripts.
 
-Claude Code sets `CLAUDE_PROJECT_DIR` in the spawned server's environment to the project root, so your server can resolve project-relative paths without depending on the working directory. This is the same directory hooks receive in their `CLAUDE_PROJECT_DIR` variable. Read it from inside your server process, for example `process.env.CLAUDE_PROJECT_DIR` in Node or `os.environ["CLAUDE_PROJECT_DIR"]` in Python.
+Claude Code sets `CLAUDE_PROJECT_DIR` in the spawned server's environment to the same directory [hooks receive](/docs/en/hooks#reference-scripts-by-path) in that variable. To resolve paths without depending on the working directory, read it from inside your server process, for example `process.env.CLAUDE_PROJECT_DIR` in Node or `os.environ["CLAUDE_PROJECT_DIR"]` in Python.
 
 This variable is set in the server's environment, not in Claude Code's own environment, so referencing it via `${VAR}` expansion in the `command` or `args` of a project-scoped `.mcp.json` entry or a local- or user-scoped server entry in `~/.claude.json` requires a default such as `${CLAUDE_PROJECT_DIR:-.}`. Plugin-provided MCP configurations substitute `${CLAUDE_PROJECT_DIR}` directly and don't need the default.
 
@@ -44508,7 +44513,7 @@ The toggle turns auto memory off but doesn't turn it back on in these sessions:
 
 While auto memory is off there, the toggle reads `off · can't be turned on here; use a session started outside Claude Code`. To turn auto memory back on, run `claude` directly in your terminal and use the `/memory` toggle in that session.
 
-To turn it off for a single project, set `autoMemoryEnabled` in that project's settings:
+To turn it off for a single project, add the `autoMemoryEnabled` setting to the project settings file [your sessions load](/docs/en/settings#where-claude-code-keeps-the-local-file-in-a-git-repository):
 
 ```json theme={null}
 {
@@ -53957,7 +53962,9 @@ To get the text without OSC 52:
 
 ### Search and discovery issues
 
-If the Search tool, `@file` mentions, custom agents, or custom skills aren't finding files, the bundled `ripgrep` binary may not run on your system. Install your platform's `ripgrep` package and tell Claude Code to use it instead:
+If the Search tool or `@file` mentions aren't finding files, the bundled `ripgrep` binary may not run on your system.
+
+Install your platform's `ripgrep` package and tell Claude Code to use it instead:
 
 > [tab] macOS
 >
@@ -55748,7 +55755,7 @@ If `/web-setup` says your GitHub CLI token doesn't have the `workflow` scope, yo
 
 `/web-setup` runs inside the Claude Code CLI, not your shell. Launch `claude` first, then type `/web-setup` at the prompt.
 
-If Claude Code's command menu shows `No commands match "/web-setup"`, or submitting `/web-setup` returns `Unknown command: /web-setup` or says it's unavailable, the command is hidden because a requirement isn't met. The cause is usually that you're authenticated with an API key or third-party provider instead of a claude.ai subscription. Run `/login` to sign in with your claude.ai account.
+If Claude Code's command menu shows `No commands match "/web-setup"`, or submitting `/web-setup` returns `Unknown command: /web-setup` or says it's unavailable, the command is hidden. The cause is usually that you're authenticated with an API key or third-party provider. Remove any [credential that takes priority over a `/login` sign-in](/docs/en/authentication#authentication-precedence), restart Claude Code, then run `/login` with your claude.ai account.
 
 On Team and Enterprise plans, the command is hidden by default: the [Quick setup toggle](/docs/en/claude-code-on-the-web#quick-setup-for-team-and-enterprise) is off until an Owner turns it on. While it's off, [connect GitHub from the browser](#connect-github) instead.
 
@@ -88726,7 +88733,7 @@ Plugin archive integrity check failed for https://artifacts.example.com/claude-p
 
 The fix differs for the publisher and the installer:
 
-* **You publish the plugin**: recompute the digest of the exact file the URL serves and update the `sha256` in the marketplace entry. Use `shasum -a 256 my-plugin.zip`, or `Get-FileHash -Algorithm SHA256 my-plugin.zip` in PowerShell
+* **You publish the plugin**: confirm the URL serves the file you intended, then recompute its digest and update the `sha256` value in the marketplace entry. Use `shasum -a 256 my-plugin.zip`, or `Get-FileHash -Algorithm SHA256 my-plugin.zip` in PowerShell
 * **You install the plugin**: run `/plugin marketplace update <name>` in a session to refresh the catalog in case the entry was corrected, then retry the install. If the digests still disagree after the refresh, ask the marketplace owner which file they pinned before installing
 
 ### `An npm plugin source must name a registry package`
@@ -107705,7 +107712,7 @@ Example workloads include an email agent that triages and responds to incoming m
 
 The container exposes an HTTP or WebSocket endpoint and maps each active session to a long-lived query and the subprocess behind it. The calls that keep sessions open and warm differ between the SDKs:
 
-* **TypeScript**: use [`streamInput()`](/docs/en/agent-sdk/typescript#query-object) to add turns to an active session. Call [`startup()`](/docs/en/agent-sdk/typescript#startup) to pre-warm subprocesses ahead of incoming traffic. If you don't know a session's working directory until its first request arrives, pre-warm with [`prewarm()`](/docs/en/agent-sdk/typescript#prewarm) instead.
+* **TypeScript**: use [streaming input](/docs/en/agent-sdk/streaming-vs-single-mode#send-more-than-one-message-to-a-session) to add turns to an active session. Call [`startup()`](/docs/en/agent-sdk/typescript#startup) to pre-warm subprocesses ahead of incoming traffic. If you don't know a session's working directory until its first request arrives, pre-warm with [`prewarm()`](/docs/en/agent-sdk/typescript#prewarm) instead.
 * **Python**: use [`ClaudeSDKClient`](/docs/en/agent-sdk/python#claudesdkclient) to hold a session open across turns.
 
 Size the container so it can hold the maximum number of concurrent sessions in memory.
@@ -111225,7 +111232,7 @@ class ClaudeSDKClient:
 | `get_mcp_status()` | Get the status of all configured MCP servers. Returns [`McpStatusResponse`](#mcpstatusresponse) |
 | `get_context_usage()` | Get a breakdown of context window usage by category, skill, and tool. Includes the data `/context` shows in an interactive session. Returns [`ContextUsageResponse`](#contextusageresponse). To compute the breakdown, Claude Code makes several token-counting API requests that don't appear in the message stream; see [how these requests are handled](#contextusageresponse) |
 | `reconnect_mcp_server(server_name)` | Retry connecting to an MCP server that failed or was disconnected |
-| `toggle_mcp_server(server_name, enabled)` | Enable or disable an MCP server mid-session. Disabling a stdio, SSE, or HTTP server removes its tools |
+| `toggle_mcp_server(server_name, enabled)` | Enable or disable an MCP server mid-session. Disabling a stdio, SSE, or HTTP server removes its tools and [saves your choice for the project](/docs/en/mcp#disable-a-server-without-removing-it) |
 | `stop_task(task_id)` | Stop a running background task. A [`TaskNotificationMessage`](#tasknotificationmessage) with status `"stopped"` follows in the message stream |
 | `get_server_info()` | Get the server's initialization info, including available commands and output styles |
 | `disconnect()` | Disconnect from Claude |
@@ -119861,7 +119868,7 @@ interface Query extends AsyncGenerator<SDKMessage, void> {
 | `setMcpServers(servers)` | Replace the MCP servers this method manages: servers added through it and [in-process SDK servers](#createsdkmcpserver). Resolves with an [`McpSetServersResult`](#mcpsetserversresult) naming which servers were added and removed, and any errors; that section says which other servers stay connected |
 | `setMcpPermissionModeOverride(serverName, mode)` | Overrides the permission mode for one MCP server's tools with a stricter mode than the session's, or clears the override with `null`. Only available in streaming input mode. See [`setMcpPermissionModeOverride()`](#setmcppermissionmodeoverride). Requires TypeScript SDK v0.3.187 or later |
 | `readMcpResource(serverName, uri)` | *Alpha.* Reads one MCP Apps `ui://` resource from a connected MCP server so your application can render a tool's widget. Resolves with an [`SDKControlMcpReadResourceResponse`](#sdkcontrolmcpreadresourceresponse). Requires TypeScript Agent SDK v0.3.280 or later |
-| `streamInput(stream)` | Stream input messages to the query for multi-turn conversations |
+| `streamInput(stream)` | Stream user messages to the session. The SDK closes the session's input when the stream ends |
 | `stopTask(taskId)` | Stop a running background task by ID |
 | `backgroundTasks(toolUseId?)` | Moves the running Bash commands and subagents that the turn is waiting on to the background, the same as pressing Ctrl+B in the interactive terminal. See [`backgroundTasks()`](#backgroundtasks). Requires TypeScript SDK v0.2.139 or later |
 | `close()` | Close the query and terminate the underlying process. Forcefully ends the query and cleans up all resources |
@@ -119965,6 +119972,8 @@ Disabling a server disconnects it and removes its tools from the session. For se
 
 * A stdio, SSE, or HTTP server you added mid-session with `setMcpServers()`: removing its tools requires Claude Code v2.1.285 or later.
 * An in-process server you created with [`createSdkMcpServer()`](#createsdkmcpserver), whether you passed it in `mcpServers` or with `setMcpServers()`: disconnecting it and removing its tools requires Claude Code v2.1.286 or later. Disabling one also fails its tool calls that are still running, so Claude receives an error result for each of them immediately, without waiting for your handler to return.
+
+For a stdio, SSE, or HTTP server, Claude Code also [saves your choice for the project](/docs/en/mcp#disable-a-server-without-removing-it).
 
 ### `WarmQuery`
 
@@ -120448,7 +120457,7 @@ type AgentDefinition = {
 
 ### `AgentMcpServerSpec`
 
-Specifies MCP servers available to a subagent. Can be a server name (string referencing a server from the parent's `mcpServers` config) or an inline server configuration record mapping server names to configs.
+Specifies one MCP server for a subagent. Pass the name of a server configured at [local, project, or user scope](/docs/en/mcp#mcp-installation-scopes), or a record mapping one server name to its config.
 
 ```typescript theme={null}
 type AgentMcpServerSpec = string | Record<string, McpServerConfigForProcessTransport>;
@@ -124784,7 +124793,7 @@ interface SpawnOptions {
 
 > [!NOTE]
 >
-> The `signal` field tells your spawn function when to tear down the process. Pass it as the `signal` option to Node's `spawn()`, or pass it to your VM or container teardown handler.
+> To stop the process after you abort the query, pass the `signal` field as the `signal` option to Node's `spawn()`. If the process runs in a VM or container, tear down the VM or container when the signal fires or the process exits.
 >
 > This signal does not fire the instant [`Options.abortController`](#options) aborts. The SDK first closes the process's stdin and waits about two seconds so the CLI can shut down cleanly, then aborts this signal. To react the moment the caller aborts instead, listen on your own `Options.abortController.signal`, which your spawn function can reference from its enclosing scope.
 
@@ -129509,6 +129518,7 @@ With fetching off, you can't:
 * Automatically sync the [skills](/docs/en/skills#where-synced-skills-load) and [plugins](/docs/en/plugins/loading#synced-plugins) enabled for your claude.ai account into your terminal sessions. If you turned fetching off with only `DISABLE_TELEMETRY` or `DO_NOT_TRACK`, you can still sync on v2.1.341 or later. Check the other sync requirements for [skills](/docs/en/skills#where-synced-skills-load) and [plugins](/docs/en/plugins/loading#sign-in-requirements-for-terminal-sync)
 * [Save an auto-compact window for cloud sessions](/docs/en/model-config#save-a-window-for-cloud-sessions) from the terminal or VS Code
 * Turn on the [You should know mod](/docs/en/interactive-mode#you-should-know-suggestions)
+* Use [channels](/docs/en/channels)
 * Send files to a connector with [file transfers](/docs/en/mcp#send-files-to-a-connector) in a local session
 * Use [the advisor tool](/docs/en/advisor#requirements), except with Claude Code v2.1.300 or later on Claude Platform on AWS or [Claude Models on Google Cloud (Anthropic managed)](/docs/en/feature-availability#availability-by-model-provider)
 * Use [MCP tasks](/docs/en/mcp#requirements-for-mcp-tasks) outside an interactive terminal session, or from a subagent
@@ -129872,6 +129882,12 @@ This glossary defines Claude Code terminology. Each entry links to the page wher
 
 ## A
 
+### Advisor
+
+A second, typically stronger model that Claude consults at key moments in a task, such as before committing to an approach. To turn it on, choose a model with `/advisor`. The advisor is experimental.
+
+Learn more: [Escalate hard decisions with the advisor tool](/docs/en/advisor)
+
 ### AGENTS.md
 
 A markdown file of project instructions you write for AI coding agents. If your repository has one and no [CLAUDE.md](#claude-md), Claude reads it as your project instructions. You can change the **Project instructions** setting in `/config` to have Claude read both files or only `CLAUDE.md`. Reading `AGENTS.md` directly requires Claude Code v2.1.277 or later. In some sessions Claude [can't read `AGENTS.md`](/docs/en/memory#when-agents-md-support-is-unavailable), so [import it from a `CLAUDE.md`](/docs/en/memory#share-one-file-with-other-coding-tools) there instead.
@@ -129880,9 +129896,15 @@ Learn more: [AGENTS.md](/docs/en/memory#agents-md)
 
 ### Agent teams
 
-Multiple independent Claude Code sessions coordinated by a team lead, with a shared task list and peer-to-peer messaging. Unlike [subagents](#subagent), which run within a single session and report only to the parent, teammates each have their own context window and you can interact with any of them directly. Agent teams are experimental and disabled by default; see [Enable agent teams](/docs/en/agent-teams#enable-agent-teams).
+Multiple independent Claude Code sessions, called teammates, coordinated by a team lead. Teammates message each other, and you can interact with any of them directly. Agent teams are experimental and disabled by default; see [Enable agent teams](/docs/en/agent-teams#enable-agent-teams).
 
 Learn more: [Run agent teams](/docs/en/agent-teams)
+
+### Agent view
+
+A screen where you start [background sessions](#background-session) and see which ones need your input. Open it with `claude agents`. Agent view is in research preview.
+
+Learn more: [Manage multiple agents with agent view](/docs/en/agent-view)
 
 ### Agentic coding
 
@@ -129925,6 +129947,12 @@ Learn more: [Eliminate prompts with auto mode](/docs/en/permission-modes#elimina
 
 ## B
 
+### Background session
+
+A [session](#session) that keeps running without a terminal attached, so you can leave it and come back. Start one with `claude --bg`, or send your current session to the background with `/background`.
+
+Learn more: [Manage multiple agents with agent view](/docs/en/agent-view)
+
 ### Bare mode
 
 With `--bare`, Claude Code starts without your hooks, skills, custom commands, subagents, MCP servers, auto memory, or CLAUDE.md, apart from skills in a directory you pass with `--add-dir`. Recommended for CI and scripted calls.
@@ -129955,7 +129983,7 @@ Learn more: [Checkpointing](/docs/en/checkpointing)
 
 ### `.claude` directory
 
-The directory where Claude Code reads project-scoped configuration: settings, hooks, skills, subagents, rules, and auto memory. A project has `.claude/` at its root; your user-level defaults are at `~/.claude/`.
+The directory where Claude Code reads project-scoped configuration: settings, hooks, skills, subagents, and rules. A project has `.claude/` at its root; your user-level defaults are at `~/.claude/`.
 
 Learn more: [The `.claude` directory](/docs/en/claude-directory)
 
@@ -129967,6 +129995,12 @@ You can place CLAUDE.md at project scope in `./CLAUDE.md` or `./.claude/CLAUDE.m
 
 Learn more: [CLAUDE.md files](/docs/en/memory#claude-md-files)
 
+### Claude Ship
+
+A set of agents that help get your team's GitHub pull requests ready to merge: [Code Review](/docs/en/code-review), [PR Steward](/docs/en/pr-steward), and [Claude Approvals](/docs/en/approvals).
+
+Learn more: [Claude Ship](/docs/en/claude-ship)
+
 ### Cloud session
 
 A Claude Code session that keeps running after you close your laptop, because it runs on cloud infrastructure instead of your machine. That infrastructure is Anthropic-managed by default, or a [self-hosted environment](/docs/en/self-hosted-environments) your organization operates. You start one from claude.ai/code, the Claude mobile app, the Desktop app with **Cloud** selected, `claude --cloud`, or a [cloud scheduled task](/docs/en/routines).
@@ -129974,6 +130008,12 @@ A Claude Code session that keeps running after you close your laptop, because it
 A session in your terminal, IDE, or the Desktop app with **Local** selected is a local session; to reach a local session from another device, use [Remote Control](#remote-control).
 
 Learn more: [Use Claude Code in the cloud](/docs/en/claude-code-on-the-web)
+
+### Code Mode
+
+An experimental feature that lets Claude make several [tool](#tool) calls in one step. Claude writes JavaScript that makes the calls, and Claude Code runs it in your session.
+
+Learn more: [Run tool calls from code with Code Mode](/docs/en/code-mode)
 
 ### Command
 
@@ -130009,6 +130049,12 @@ A retired feature that started Claude Code sessions in the Desktop app from task
 
 Learn more: [Sessions from Dispatch](/docs/en/desktop#sessions-from-dispatch)
 
+### Dynamic workflow
+
+A script that runs many [subagents](#subagent) at once, for work such as a codebase-wide audit or a large migration. Claude writes the script for the task you describe, and it runs in the background while you keep working.
+
+Learn more: [Dynamic workflows](/docs/en/workflows)
+
 ## E
 
 ### Effort level
@@ -130019,11 +130065,17 @@ Learn more: [Adjust effort level](/docs/en/model-config#adjust-effort-level)
 
 ### Extended thinking
 
-Visible step-by-step reasoning the model performs before responding. You can adjust it with the [effort level](#effort-level), or cap thinking tokens with `MAX_THINKING_TOKENS` on models with a fixed thinking budget. Thinking appears in gray italic text in the terminal.
+Step-by-step reasoning the model performs before responding. You can adjust it with the [effort level](#effort-level), or cap thinking tokens with `MAX_THINKING_TOKENS` on models with a fixed thinking budget.
 
 Learn more: [Use extended thinking](/docs/en/model-config#extended-thinking)
 
 ## F
+
+### Fork
+
+A copy of the conversation so far that takes on separate work. A fork can run as a [subagent](#subagent) that returns its result to your conversation, or as a separate [session](#session).
+
+Learn more: [Fork the current conversation](/docs/en/sub-agents#fork-the-current-conversation) · [Send or copy a session to the background](/docs/en/agent-view#from-inside-a-session)
 
 ### Frontmatter
 
@@ -130055,7 +130107,7 @@ Learn more: [Server-managed settings](/docs/en/server-managed-settings) · [Sett
 
 ### MCP (Model Context Protocol)
 
-An open standard for connecting AI tools to external data sources and services. MCP servers give Claude new tools for Slack, Jira, databases, browsers, and hundreds of other integrations. You connect servers via `/mcp` or by adding them to `.mcp.json`. For the protocol itself, see the [platform glossary](https://platform.claude.com/docs/en/about-claude/glossary#mcp-model-context-protocol).
+An open standard for connecting AI tools to external data sources and services. MCP servers give Claude new tools for Slack, Jira, databases, browsers, and hundreds of other integrations. For the protocol itself, see the [platform glossary](https://platform.claude.com/docs/en/about-claude/glossary#mcp-model-context-protocol).
 
 Learn more: [Model Context Protocol](/docs/en/mcp)
 
@@ -130070,6 +130122,12 @@ Learn more: [Model Context Protocol](/docs/en/mcp)
 A context-saving mechanism that defers MCP tool schemas until needed. Only tool names and server instructions load at startup; Claude fetches the full schema on demand when it decides to use a specific tool. This keeps idle MCP servers from consuming much context.
 
 Learn more: [Scale with MCP Tool Search](/docs/en/mcp#scale-with-mcp-tool-search)
+
+### Mod
+
+A [plugin](#plugin) that changes how Claude Code looks and behaves, such as by adding a pane beside the conversation. A mod is made of JavaScript or TypeScript event handlers.
+
+Learn more: [Mods overview](/docs/en/plugins/mods/overview)
 
 ## N
 
@@ -130111,15 +130169,21 @@ Learn more: [Analyze before you edit with plan mode](/docs/en/permission-modes#a
 
 ### Plugin
 
-A bundle of skills, hooks, subagents, and MCP servers packaged as a single installable unit. Plugin skills are namespaced as `plugin-name:skill-name` so multiple plugins coexist. Distribute plugins across teams via a [marketplace](/docs/en/plugins/overview).
+A bundle of skills, hooks, subagents, and MCP servers packaged as a single installable unit. Plugin skills are namespaced as `plugin-name:skill-name` so multiple plugins coexist. Distribute plugins across teams via a [marketplace](#plugin-marketplace).
 
 Learn more: [Plugins](/docs/en/plugins/overview)
 
-### Project trust
+### Plugin marketplace
 
-The approval you give a directory in the [workspace trust dialog](/docs/en/security#additional-safeguards). Until you trust a directory, Claude Code holds back some of the content its repository supplies, such as project allow rules and marketplaces from `.claude/settings.json`. To see what Claude Code holds back, and what a `-p` session runs without the dialog, read [What runs before you trust a folder](/docs/en/permissions#what-runs-before-you-trust-a-folder).
+A catalog that lists [plugins](#plugin) and where to fetch each one. You add a marketplace once, then install plugins from it by name.
 
-Learn more: [The `.claude` directory](/docs/en/claude-directory)
+Learn more: [Get plugins from a marketplace](/docs/en/plugins/overview#get-plugins-from-a-marketplace)
+
+### Projects
+
+A feature where Claude coordinates a stream of related work from one ongoing conversation. Claude runs each task in a separate [session](#session) called a thread. Projects are in public beta.
+
+Learn more: [Let Claude coordinate ongoing work with Projects](/docs/en/claude-projects)
 
 ### Prompt injection
 
@@ -130148,6 +130212,16 @@ Learn more: [Organize rules with `.claude/rules/`](/docs/en/memory#organize-rule
 OS-level filesystem and network isolation for the Bash tool. Commands run inside a boundary you define upfront. Sandboxing is a separate layer from [permission rules](#permission-rule).
 
 Learn more: [Sandboxing](/docs/en/sandboxing)
+
+### Scheduled task
+
+A prompt that runs automatically, such as on a recurring interval or once at a set time. Scheduled tasks differ in where they run:
+
+* **[Cloud scheduled task](/docs/en/routines)**: runs as a [cloud session](#cloud-session)
+* **[Desktop scheduled task](/docs/en/desktop-scheduled-tasks)**: runs on your machine through the Desktop app
+* **[Session-scoped scheduled task](/docs/en/scheduled-tasks)**: runs inside an open session, for example with `/loop`
+
+Learn more: [Compare scheduling options](/docs/en/scheduled-tasks#compare-scheduling-options)
 
 ### Session
 
@@ -130232,6 +130306,14 @@ One complete response from Claude within a [session](#session). A turn begins wh
 
 Learn more: [How Claude Code works](/docs/en/how-claude-code-works#the-agentic-loop)
 
+## U
+
+### Ultracode
+
+A setting that has Claude plan a [dynamic workflow](#dynamic-workflow) for each substantive task in the session. Turn it on with `/effort ultracode`. Requests use more tokens while it's on.
+
+Learn more: [Let Claude decide with ultracode](/docs/en/workflows#let-claude-decide-with-ultracode) · [Ask for a workflow in your prompt](/docs/en/workflows#ask-for-a-workflow-in-your-prompt)
+
 ## V
 
 ### Verification loop
@@ -130241,6 +130323,12 @@ How a session knows the work is actually done instead of accepting a result that
 Learn more: [Give Claude a check to run](/docs/en/best-practices#give-claude-a-check-to-run)
 
 ## W
+
+### Workspace trust
+
+The approval you give a directory in the [workspace trust dialog](/docs/en/security#additional-safeguards). Until you trust a directory, Claude Code holds back some of the content its repository supplies, such as project allow rules and marketplaces from `.claude/settings.json`. To see what Claude Code holds back, and what a `-p` session runs without the dialog, read [What runs before you trust a folder](/docs/en/permissions#what-runs-before-you-trust-a-folder).
+
+Learn more: [Project allow rules and workspace trust](/docs/en/permissions#project-allow-rules-and-workspace-trust)
 
 ### Worktree isolation
 
@@ -130260,6 +130348,9 @@ These terms appear in older docs, blog posts, and community content. Use the cur
 | Web session; "Claude Code on the web" as the name for any cloud session | [Cloud session](#cloud-session) | "Claude Code on the web" now names only the browser surface at claude.ai/code |
 | Custom commands | [Skills](#skill) | `.claude/commands/` files still work |
 | Slash commands | Commands | "Slash" dropped from product copy |
+| Routines | [Cloud scheduled tasks](/docs/en/routines) | `/routines` is an alias for `/schedule` |
+| Extra usage | [Usage credits](/docs/en/costs#add-usage-credits-to-your-subscription) | The command is `/usage-credits` |
+| `Task` tool that started subagents | [Agent tool](/docs/en/tools-reference#agent-tool-behavior) | `Task(...)` in settings and agent definitions still works |
 
 
 # Hooks reference
@@ -140973,7 +141064,7 @@ Claude's reply can leave out anything on the page that Claude didn't ask about. 
 
 ### Find out why WebFetch is unavailable
 
-If Claude can't fetch any page, run `/status` in the session and check the `Organization configuration` and `Organization policy` lines:
+If Claude can't fetch any page, run `/status` in a terminal or VS Code session and check the `Organization configuration` and `Organization policy` lines:
 
 * **`Organization configuration` lists `HIPAA`**: WebFetch is off. See [What developers see in Claude Code](/docs/en/hipaa-setup#what-developers-see-in-claude-code).
 * **`Organization policy` reports that the policy didn't load and names web fetch**: follow any fix the line names. WebFetch becomes available again without a restart once a policy that allows it loads.
