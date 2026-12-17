@@ -2098,10 +2098,11 @@ Your rule's result can depend on when its classifier runs, what the run can read
 
 A `repo/` classifier runs on a pull request only if you name it in a matching rule: in an `if`, an override's `if`, a `reuse` condition, or `advisory`. On a [pull request from a fork](/docs/en/approvals-pull-requests#pull-requests-from-forks-and-outside-contributors), `repo/` classifiers don't start before a maintainer vouches for the commit. For `claude/code_review`, see [when Approvals starts a review](/docs/en/approvals-setup#what-approvals-costs).
 
-* **What can start a run**: a pull request opens ready for review, is marked ready, or is reopened. A push that changes the diff, a change of base branch, and a [rerun of the Claude Approvals check](/docs/en/approvals-pull-requests#comment-commands-for-approvals) can also start one. After [your policy stops observing](/docs/en/approvals-setup#enforce-your-policy-and-require-claude-approvals), Approvals evaluates some open pull requests by itself, which can start a run.
+* **What can start a run**: a pull request opens ready for review, is marked ready, or is reopened. A run can also start when a push changes the diff, the pull request is retargeted, or someone [reruns the Claude Approvals check](/docs/en/approvals-pull-requests#comment-commands-for-approvals). After you merge a policy file change, such as one that [ends observe mode](/docs/en/approvals-setup#enforce-your-policy-and-require-claude-approvals), Approvals automatically evaluates some open pull requests, which can start a run on each.
 * **Which definition runs**: the default branch's copy of the definition and prompt. A pull request's own copy doesn't run. The folder's files are [protected files](/docs/en/approvals-policy#protected-files).
 * **A changed definition ends earlier answers**: an edit to `def.yml` or `prompt.md` counts once it's on the default branch. An open pull request keeps its check until its next evaluation, such as a push or a rerun. That evaluation drops the earlier answer, and the classifier can run again.
 * **After a push that changes the diff**: an earlier answer can count where [`reuse`](/docs/en/approvals-policy#reuse) keeps it, or where the push changes only covered files whose rules don't name the classifier
+* **After a run that read the commit messages**: any push can start another run, even a push that leaves the diff the same
 * **Order**: with `run: sequential`, the default, an override's classifiers normally wait for the overrides above it. With `run: parallel`, they can all start at once, which can bill runs that no verdict needed.
 
 ### What a classifier run can read and change
@@ -2110,7 +2111,7 @@ A `repo/` classifier's run is a Claude Code cloud session on Anthropic's infrast
 
 Check what the session can read and what it can change:
 
-* **What it can read**: the pull request's title, description, labels, author, changed files, diff, approvals, and required reviewers, the classifier's earlier runs, your policy files, and the files under `.claude/classifiers/`. With `findings` in `tools`, it reads parts of the review threads
+* **What it can read**: the pull request's title, description, labels, author, commit messages, changed files, diff, approvals, and required reviewers, the classifier's earlier runs, your policy files, and the files under `.claude/classifiers/`. With `findings` in `tools`, it reads parts of the review threads
 * **What `code` adds**: read-only copies of files at the pull request's head and on the default branch, without some files, such as `CLAUDE.md`, `AGENTS.md`, `.claude/`, `.mcp.json`, and files whose names end in `.pdf`
 * **What it can change**: the session's GitHub access is read-only. Where [`tools`](#tools) lists an entry that writes, the run records what it asks for, and Approvals can carry it out after the run.
 
@@ -2246,7 +2247,7 @@ A policy is a file in your repository, so your GitHub permissions decide who can
 | :- | :- |
 | Anyone who can merge into the default branch | Change a policy file. A policy file is a [protected file](/docs/en/approvals-policy#protected-files): a pull request that changes it can need a person with write access, who can be the pull request's author. A [machine user](/docs/en/approvals-policy#whether-a-pull-request’s-author-counts) counts as a person |
 | Anyone who can create a `claude-config` repository in your GitHub organization, or push to the default branch of your [config repository](/docs/en/approvals-policy#organization-policy) | Set the organization's rules, or bypass your repository's rules with `nested: bypass` |
-| An Admin or Owner role in the Claude organization | Pick another config repository, or turn off the organization policy |
+| An Owner role in the Claude organization | Pick another config repository, or turn off the organization policy |
 | A GitHub repository admin | Stop requiring the **Claude Approvals** check in the repository's own branch rules |
 | Anyone who can bypass every rule that requires the check | Merge past the check |
 | An [Owner role](/docs/en/server-managed-settings#access-control) in the Claude organization | [Turn off Approvals](/docs/en/approvals-setup#turn-off-approvals) for a GitHub organization, a repository whose **Edit** dialog shows **Claude Approvals**, or the whole Claude organization |
@@ -2295,7 +2296,7 @@ rules:
     verdict: { claude: comments, seats: 2 }
     override:
       - { if: "claude/code_review = pass", verdict: { claude: approves, seats: 1 } }
-  - purpose: "A change to the review rules takes two people."
+  - purpose: "A change in a .claude folder takes two people."
     paths: ["**/.claude/**"]
     nested: inherit
     verdict: { claude: comments, seats: 2 }
@@ -2397,7 +2398,7 @@ Write each pattern as a path from the directory that holds the `.claude` folder.
 
 ### `if`
 
-Write a condition as `true`, `false`, or one double-quoted string with a fact's or a classifier's name on the left, such as `"pr/files_changed > 50"`. When you give a rule an `if`, keep another rule with no `if` on the same paths. While the `if` is false, the rule that has it doesn't apply. Where rules cover a file and none applies, [the Claude Approvals check fails](#how-rules-combine-into-one-verdict).
+Write a condition as `true`, `false`, or one double-quoted string with a fact's or a classifier's name on the left, such as `"pr/files_changed > 50"`.
 
 * **Operators**: `=`, `!=`, `<`, `<=`, `>`, `>=`
 * **Joining**: `AND` and `OR` in capitals. Use parentheses to mix the two.
@@ -2410,13 +2411,28 @@ A fact comes from the pull request or its repository:
 | Fact | Example | Holds |
 | :- | :- | :- |
 | `pr/files_changed`, `pr/files_added`, `pr/files_removed` | `"pr/files_changed > 50"` | Counts over the whole pull request |
-| `pr/diff_lines` | `"pr/diff_lines <= 20"` | Changed lines in the whole pull request |
+| `pr/diff_lines` | `"pr/diff_lines <= 20"` | Changed lines in the whole pull request. One binary file, such as an image, can put the count above any number that you set |
 | `rule/files_changed`, `rule/files_added`, `rule/files_removed` | `"rule/files_changed = pr/files_changed"` | Counts among the files that this rule's `paths` match |
 | `pr/authors` | `"ALL pr/authors = bot:dependabot"` | Accounts that wrote or pushed a commit, and the account that opened the pull request |
 | `pr/opened_by` | `"pr/opened_by = acme/release"` | The account that opened the pull request. After someone else pushes to a bot's pull request, an override on `pr/opened_by = bot:dependabot` stops lowering what the rule asks for |
-| `pr/approved_by` | `"ANY pr/approved_by = acme/security"` | People with write access who approved the current diff. Authors and bots aren't among them. Also takes `= empty` and `!= empty`, with no `ANY` or `ALL` |
+| `pr/approved_by` | `"ANY pr/approved_by = acme/security"` | Accounts with write access that approved the current diff. Authors and Claude aren't among them. A bot counts only if the [people list](#people-lists) on the right of the condition includes it. Also takes `= empty` and `!= empty`, with no `ANY` or `ALL` |
 | `pr/base` | `"pr/base = 'release/**'"` | The branch that the pull request targets |
 | `settings/repo_visibility` | `"settings/repo_visibility = public"` | The repository's visibility: `public`, `internal`, or `private`. |
+
+If you give a rule an `if` key, add a second rule for the same files, with a `verdict` key and no `if` key. The second rule still [applies](#how-rules-combine-into-one-verdict) when the condition is false.
+
+In this example, a pull request that changes more than 50 files takes two people, and a smaller one takes one:
+
+```yaml theme={null}
+# in .claude/approvals.yml, under rules
+  - purpose: "A large change takes two people."
+    paths: ["src/**"]
+    if: "pr/files_changed > 50"
+    verdict: { claude: comments, seats: 2 }
+  - purpose: "Every change takes one person."
+    paths: ["src/**"]
+    verdict: { claude: comments, seats: 1 }
+```
 
 ### `verdict`
 
@@ -2465,6 +2481,10 @@ When an override's `if` reads a classifier, the **Claude Approvals** check waits
 * **The run ended with no answer**: reading stops at that override, and the rule's own `verdict` applies. Put the strict verdict on the rule for this reason.
 * **You want to catch a missing answer**: put an override on `= error` or `= incomplete` above the ones that read the answer
 
+> [!WARNING]
+>
+> A pull request's author can force a classifier's result to `error` or `incomplete`, even after an answer such as `fail`.
+
 In a rule's own `if`, a comparison with no answer fails the check, whoever approves, unless another part of the condition settles it.
 
 ### `advisory`
@@ -2501,6 +2521,7 @@ Before you rely on `reuse`, check these cases:
 * **Every rule that matches the files**: write `reuse` on each of them
 * **When `claude/diff` gives no answer**: a condition that reads it keeps nothing
 * **After a dismissal or a force-push**: if the rules on the changed files use the example, an approval stops counting when GitHub dismisses it at a push. It also stops counting after a force-push that changes the diff and replaces the approved commit, as a rebase, amend, or squash does. You can keep those approvals with a `seats` condition whose only classifier is `claude/diff`, such as `"claude/diff <= same_intent"`.
+* **Protected files**: if your `reuse` key keeps approvals, an edit pushed to a [protected file](#protected-files) after an approval can merge without a person seeing it. To stop that approval from counting, [add a rule for that file](#stop-reusing-approvals-after-a-protected-file-changes).
 * **Earlier authors count too**: if your `reuse` key keeps approvals, people who [counted without approving](#whether-a-pull-request’s-author-counts) at an earlier commit can continue to count. Two such authors can meet `seats: 2` without anyone approving. To prevent that, exclude authors in the rule's verdict and overrides, as in `seats: [{ count: 2, from: [humans, "!pr/authors"] }]`.
 * **Pushes to other files**: once a policy file has a `reuse` key, a person's approval can still count after a push that changes only files where it couldn't count. Files that no rule covers are one example.
 
@@ -2586,7 +2607,7 @@ Under an enforced policy, these cases end another way:
 | :- | :- |
 | No rule covers a changed file | Approvals sets requirements for the covered files only, but can still require one person for a [protected file](#protected-files) |
 | No rule covers any changed file | Normally no check appears. If GitHub requires the check on the default branch, it normally ends neutral, with the title **Nothing ran, not blocking: no file is covered**. GitHub counts that as passing |
-| Rules cover a changed file, and none applies | The check fails, with a title that starts **No rule applies to** |
+| The `if` condition is false in every rule that covers a changed file, and the file isn't [protected](#who-has-to-approve-a-change-to-a-protected-file) | The check fails, with a title such as **No rule applies to "src/app.go"** |
 | A file moves between a path that rules cover and one that they don't | Claude comments that Approvals did not run. If GitHub requires the check, you need permission to bypass that requirement to merge |
 
 To avoid these, cover every path with root rules that have no `if`, as the first rule of the [starter policy](#how-a-policy-file-works) does.
@@ -2637,6 +2658,28 @@ The person that Approvals asks for can be the pull request's author:
 | A rule covers a changed file | Normally at least one person with write access. That person can be the pull request's author, and isn't a bot |
 | No rule covers any changed file | Can need one person, who can be the author, or nobody |
 | It changes a policy or classifier file in [observe mode](/docs/en/approvals-pull-requests#approvals-in-observe-mode) | Can need one person, who can be the author |
+
+### Stop reusing approvals after a protected file changes
+
+To stop reusing approvals after a push that adds a change to a protected file, add a rule for that file to your root policy file. Omit the [`reuse` key](#reuse) from that rule only.
+
+In this example, `nested: inherit` keeps the rule in force under [policy files in subdirectories](#policy-files-in-subdirectories):
+
+```yaml theme={null}
+# in .claude/approvals.yml, under rules
+  - purpose: "Earlier approvals stop counting when a push adds a change to these files."
+    paths: ["**/.claude/**", "REVIEW.md", "**/CODEOWNERS", "**/.gitmodules", "**/.gitattributes"]
+    nested: inherit
+    verdict: { claude: comments, seats: 1 }
+```
+
+Because you set `claude: comments`, Claude also [withholds its approval](#when-claude-approves-a-change-to-a-protected-file) from every pull request that changes one of those files. The author alone can meet `seats: 1` unless you [exclude authors](#whether-a-pull-request’s-author-counts) in this rule.
+
+> [!WARNING]
+>
+> If you have an [organization policy](#organization-policy), add the rule to that policy instead, with `nested: inherit` and `org:` patterns such as `"org:*/REVIEW.md"`. If you add the rule to a repository's policy file, it [can replace a stricter organization rule](#organization-rules-and-repository-rules).
+
+The rule works once you [enforce the policy](/docs/en/approvals-setup#enforce-your-policy-and-require-claude-approvals) that contains it.
 
 ### When Claude approves a change to a protected file
 
@@ -2735,7 +2778,6 @@ Keep each file within these limits, or Approvals refuses it:
 | What | Limit |
 | :- | :- |
 | One policy file | 448 KiB |
-| Policy files in a repository | 1,024 files, 8 MiB together. Past either, Approvals reads none of them |
 | Rules in a file | 512 |
 | Locals in a file | 512 |
 | Patterns in a rule, not counting `"!"` items | 256 |
@@ -2751,10 +2793,14 @@ Keep each file within these limits, or Approvals refuses it:
 | Custom classifiers that a file names | 16 |
 | Different classifier runs that a file asks for | 32 |
 
-A pull request has limits too. Past them, GitHub lists the **Claude Approvals** check as **Action required**:
+Under an enforced policy, GitHub lists the **Claude Approvals** check as **Action required** on a pull request with too many changed files or commits:
 
 * **Changed files**: 2,000 or more. The check's title reads **Change too large to evaluate**. Split the pull request.
 * **Commits**: more than 250, where a set excludes authors with `"!pr/authors"`. The title reads **Too many commits to tell who wrote it**. Have an author squash it to 250 commits or fewer and force-push.
+
+Limit each pull request to 64 policy files totaling at most 1 MiB, counting those in its changed files' directories and all parent directories, except the root policy file.
+
+Past either limit, the check can show **Action required** with **Too many policy files apply; split the change** or **Policy files too large; split the change**. Split the pull request by directory, or reduce the number or size of those policy files.
 
 ## Related resources
 
@@ -2796,7 +2842,7 @@ With these titles, Approvals is waiting for a person. Outside observe mode, GitH
 
 | Title | What to do |
 | :- | :- |
-| **Waiting on human review from any person (1/2)** | Ask someone with write access to approve. The numbers are the approvals counted so far and the approvals that the policy asks for, and the author usually [counts as one](/docs/en/approvals-policy#whether-a-pull-request’s-author-counts) already. In place of "any person", the title can name the people or the team that a rule asks for, or name nobody |
+| **Waiting on human review from any person (1/2)** | Ask someone with write access to approve. The numbers are the approvals counted so far and the approvals that the policy asks for, and the author usually [counts as one](/docs/en/approvals-policy#whether-a-pull-request’s-author-counts) already. The title can omit "from any person", or name the people or the team that a rule asks for. If the title names people or a team without "any person", the numbers count only their approvals |
 | **Claude's approval still stands; dismiss it** | [Dismiss Claude's review](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/dismissing-a-pull-request-review), or ask someone who may dismiss reviews on the branch. GitHub didn't let Approvals dismiss it |
 
 To see **Claude's approval still stands; dismiss it** less often, ask a repository admin to turn on [**Dismiss stale pull request approvals when new commits are pushed**](/docs/en/approvals-github-rules#required-reviews-and-codeowners). GitHub then dismisses everyone's earlier approvals on most pushes, so people may have to [approve again](/docs/en/approvals-policy#earlier-approvals-after-a-new-push).
@@ -2945,7 +2991,7 @@ rules:
     verdict: { claude: comments, seats: 2 }
     override:
       - { if: "claude/code_review = pass", verdict: { claude: approves, seats: 1 } }
-  - purpose: "A change to the review rules takes two people."
+  - purpose: "A change in a .claude folder takes two people."
     paths: ["**/.claude/**"]
     nested: inherit
     verdict: { claude: comments, seats: 2 }
@@ -2968,7 +3014,7 @@ rules:
     paths: ["**"]
     verdict: { claude: comments, seats: 2 }
     advisory: [claude/code_review]
-  - purpose: "A change to the review rules takes two people."
+  - purpose: "A change in a .claude folder takes two people."
     paths: ["**/.claude/**"]
     nested: inherit
     verdict: { claude: comments, seats: 2 }
@@ -3022,6 +3068,8 @@ Delete `mode: observe` and merge that change.
 Five minutes after the merge, comment `@claude approvals rerun` on each one whose check title starts with **(observe mode)** or **Observe mode ended**. On a pull request from a fork, [read the change first and add the latest commit's full SHA](/docs/en/approvals-pull-requests#pull-requests-from-forks-and-outside-contributors).
 
 **3. Require Claude Approvals in GitHub**
+
+Require the check only in a repository whose default branch has a [root policy file](/docs/en/approvals-policy#where-to-put-a-policy-file), or that a rule in your [organization policy](/docs/en/approvals-policy#organization-policy) matches. In other repositories, a required check can block merges.
 
 For the default branch and each branch you listed, [require status checks to pass](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#require-status-checks-before-merging) and add **Claude Approvals**. As its source, select the Claude app that reported it.
 
@@ -3155,9 +3203,9 @@ Ask an owner of the repository's GitHub organization or enterprise whether it re
 
 ## Approvals doesn't pass after you resolve a review thread
 
-Check whether your policy's [`findings`](/docs/en/approvals-policy#findings) list names you.
+If the **Claude Approvals** check doesn't pass after you resolve a review thread, check whether your policy's [`findings`](/docs/en/approvals-policy#findings) list names you. To close the finding, push a fix, or ask someone on the list to resolve the thread.
 
-If your resolve doesn't count, push a fix, or ask someone on the list to resolve the thread.
+To add or change the list, edit the [`findings` key](/docs/en/approvals-policy#findings) and merge the change. Five minutes after the merge, reopen the thread if it's still resolved, and have someone on the list resolve it. If the check still doesn't pass, push a fix.
 
 ## Approvals passed and GitHub still blocks merging
 
@@ -22465,8 +22513,6 @@ Where Claude Code reads CLAUDE.md, settings.json, hooks, skills, commands, subag
 
 This file tree shows your project's `.claude` directory, the [`~/.claude` directory](#directory-locations) in your home directory, and related files next to them, such as `CLAUDE.md`. Click files in the tree to see what each one does, when it loads, and an example.
 
-Configuration files
-
 **`CLAUDE.md`**
 
 **When it loads**: Loaded into context at session start
@@ -24087,7 +24133,7 @@ Catch bugs in GitHub pull requests with Code Review: Claude reviews each change,
 
 With [Code Review](https://claude.com/product/code-review), Claude reviews the pull requests in your GitHub repositories. Several agents read each change alongside the surrounding code, looking for issues such as logic errors, security vulnerabilities, or broken edge cases. A verification step checks findings against the code before they're reported.
 
-Findings arrive as inline comments on the lines concerned, ranked by [severity](/docs/en/code-review-pull-requests#severity-levels), with a summary and a check run on the pull request. By itself, a review doesn't approve or block the pull request. Its result counts toward approvals in a repository whose [Claude Approvals](/docs/en/approvals) policy file uses it.
+Findings appear as inline comments on the affected lines, ranked by [severity](/docs/en/code-review-pull-requests#severity-levels), with a check run on the pull request. By itself, a review doesn't approve or block the pull request. To set who has to approve based on the review's result, use a [Claude Approvals](/docs/en/approvals) policy file.
 
 ![Diagram of a review in four stages. A pull request on GitHub goes to several agents that search in parallel on Anthropic infrastructure. A verification step drops false positives, the remaining findings are deduplicated and ranked by severity, and the review posts inline comments, a summary, and a check run back on GitHub.](https://mintcdn.com/claude-code/gLJVaPQEgKC8ZyUD/images/code-review-pipeline.svg?fit=max\&auto=format\&n=gLJVaPQEgKC8ZyUD\&q=85\&s=0351c96df9efa3105172eb00a672f130)
 
@@ -25942,7 +25988,7 @@ Claude Code's context window holds everything Claude knows about your session: y
 >
 > Before `/compact`, 22,225 tokens are in use. The subagent uses another 9,890 tokens in its own context window.
 >
-> After `/compact`, 17,095 tokens are in use: the "Before you type" rows, a 1,725-token conversation summary, the four files read under "As Claude works", and the `/commit-push` skill body.
+> After `/compact`, 10,195 tokens are in use: the "Before you type" rows, a 1,725-token conversation summary, and the `/commit-push` skill body.
 
 ## What survives compaction
 
@@ -25958,7 +26004,7 @@ When a long session compacts, Claude Code summarizes the conversation history to
 | The plan Claude wrote in [plan mode](/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode) | Reloaded from disk |
 | Rules with `paths:` frontmatter | Claude Code reloads them [on demand](/docs/en/memory#path-specific-rules) |
 | Nested CLAUDE.md in subdirectories | Claude Code reloads them [on demand](/docs/en/memory#how-claude-md-files-load) |
-| Files Claude read or edited | Claude gets back up to five of the most recently modified files. It gets either the file's text, or the file's path so it can read the file again |
+| Files Claude read or edited | On v2.1.345 or later, Claude gets the paths of up to five of the most recently modified files, so it can read them again |
 | Invoked skill bodies | Added back up to a per-skill and a total [token limit](/docs/en/skills#skill-content-lifecycle); oldest dropped first |
 | [Background commands](/docs/en/interactive-mode#background-bash-commands) and background [subagents](/docs/en/sub-agents#run-subagents-in-foreground-or-background) | Keep running. Claude Code reminds Claude which ones are still running so it doesn't start a duplicate |
 | Context that hooks added earlier | Summarized with the rest of the conversation |
@@ -27076,7 +27122,7 @@ To get the full pane back, click **Expand** in the minimized pane's header. To c
 
 ### Run commands in the terminal
 
-The integrated terminal lets you run commands alongside your session without switching to another app. To open it, [select **Terminal**](#arrange-your-workspace) or press **Ctrl+\`** on macOS or Windows. The terminal opens in your session's working directory and shares the same environment as Claude, so commands like `npm test` or `git status` see the same files Claude is editing.
+The integrated terminal lets you run commands alongside your session without switching to another app. To open it, [select **Terminal**](#arrange-your-workspace) or press **Ctrl+\`** on macOS or Windows. The terminal opens in your session's working directory, so commands like `npm test` or `git status` see the same files that Claude is editing.
 
 To open a second terminal tab, click **+** above the terminal, then select **Terminal** if a menu opens.
 
@@ -27908,6 +27954,7 @@ Managed settings override project and user settings and apply to Claude Code ses
 | `model` | set a [starting model ID for new local sessions](#set-the-model-that-new-sessions-start-on) |
 | `browserExternalPageTools` | set to `"disabled"` to prevent Claude from using tools to read or act on external pages in the [Browser pane](#browse-external-sites). Users can still go to external sites themselves, and local dev server previews in the Code tab are unaffected. In [Cowork and chat](#external-browsing-settings-also-apply-to-cowork-and-chat), Claude can't use its tools on pages in the built-in browser, including localhost pages. |
 | `disableMobileSimulatorTools` | set to `true` to block Claude's tools for controlling and capturing devices in the [iOS Simulator pane](/docs/en/desktop-ios-simulator#turn-off-simulator-access). The pane stays usable for the user's own taps; only Claude's access is removed. The value must be the JSON boolean `true`; the string `"true"` is ignored. |
+| `allowMobileSimulatorToolsOutsideSandbox` | set to the JSON boolean `true` to keep Claude's iOS Simulator tools on where you require the sandbox in managed settings. [Set it wherever you require the sandbox](/docs/en/desktop-ios-simulator#keep-simulator-tools-on-with-a-required-sandbox). Requires Claude Desktop v5.1231.0 or later. |
 | `disableBrowserExternalNavigation` | set to `true` to block external sites for users and Claude in the [Browser pane](#browse-external-sites). Code tab localhost previews still load. In [Cowork and chat](#external-browsing-settings-also-apply-to-cowork-and-chat), it turns off the built-in browser. HTML files that users open in Desktop's SSH and WSL sessions [don't run scripts](#turn-off-scripts-in-ssh-and-wsl-previews-for-your-organization). For the file pane, that requires Claude Desktop v7.37095.0 or later. The value must be the JSON boolean `true`; the string `"true"` is ignored. |
 | `disableRemotePreviewScripts` | set to `true` to [turn off scripts in HTML files](#turn-off-scripts-in-ssh-and-wsl-previews-for-your-organization) that users open in Desktop's SSH and WSL sessions, without turning off external browsing. Desktop doesn't read it from the remote machine or the WSL distribution. The value must be the JSON boolean `true`; the string `"true"` is ignored. Requires Claude Desktop v5.1231.0 or later for the Browser pane, and v7.37095.0 or later for the file pane. |
 | `sshConfigs` | pre-configure [SSH connections](/docs/en/desktop-ssh-admin#pre-configure-ssh-connections-for-your-team) that appear in the environment selector. Users can't delete managed connections or edit anything but their own **Worktree folder**. |
@@ -28417,7 +28464,7 @@ The simulator pane drives the simulator directly, so it doesn't need [computer u
 The simulator pane uses Apple's simulator tooling, which the desktop app doesn't include. Before starting a session, make sure you have:
 
 * Claude Desktop v1.24012.0 or later
-* A Mac, since Apple's iOS Simulator runs only on macOS
+* A Mac with macOS 15 or later
 * [Xcode](https://developer.apple.com/xcode/) with the iOS platform installed, which provides the simulator devices. If Xcode lists no simulators yet, see [The simulator pane says no simulators were found](#the-simulator-pane-says-no-simulators-were-found)
   * Xcode 26.x or Xcode 27 is recommended, and the pane works with either. If you have more than one Xcode installed, see [Choose which Xcode the simulator pane uses](#choose-which-xcode-the-simulator-pane-uses)
   * To test on an iPhone Duo, you need Xcode 27.1 or later. See [Test your app on an iPhone Duo](#test-your-app-on-an-iphone-duo) for what else you need.
@@ -28555,12 +28602,54 @@ Three actions follow your session's [permission mode](/docs/en/permissions#permi
 
 ### Turn off simulator access
 
-You can turn Claude's simulator access off in the desktop app's settings. Organizations have two ways to turn it off for everyone:
+To take away Claude's simulator tools, turn off simulator access in the desktop app's settings.
 
+If the simulator pane shows "Claude's iOS Simulator tools are turned off by your organization.", your organization set one of these settings:
+
+* If your organization requires the [sandbox](/docs/en/sandboxing), Claude's simulator tools are off on Claude Desktop v5.1231.0 or later. The sandbox is required when an administrator sets `sandbox.enabled` to `true` and `sandbox.allowUnsandboxedCommands` to `false` in [managed settings](/docs/en/managed-settings). You can still tap in the simulator pane yourself.
+* If your organization sets Claude Desktop's [`allowedWorkspaceFolders`](https://claude.com/docs/third-party/claude-desktop/configuration#allowedworkspacefolders) policy on the Mac, Claude's simulator tools are off on Claude Desktop v5.1231.0 or later.
 * The `disableMobileSimulatorTools` [managed setting](/docs/en/desktop#managed-settings) blocks Claude's simulator tools. The simulator pane stays usable for your own taps, and the setting can't be overridden from within the app.
-* The `requireCoworkFullVmSandbox` policy key, which runs Claude's tools inside an isolated virtual machine instead of on your Mac, disables the simulator pane and Claude's simulator tools entirely, so the pane can't attach a device while it's set.
 
-Claude tells you when either applies.
+To turn the tools back on, ask your administrator to remove the sandbox requirement, `allowedWorkspaceFolders`, or `disableMobileSimulatorTools`, whichever your organization set. If you're the administrator and you require the sandbox, you can instead [keep simulator tools on with a required sandbox](#keep-simulator-tools-on-with-a-required-sandbox).
+
+If the pane shows "The simulator isn't available while the full VM sandbox is required.", your organization set the `requireCoworkFullVmSandbox` policy key. That key disables the simulator pane and Claude's simulator tools until your administrator removes the key.
+
+### Keep simulator tools on with a required sandbox
+
+If you require the sandbox in managed settings, Claude's iOS Simulator tools are off on Claude Desktop v5.1231.0 or later. To turn them back on and still require the sandbox, set [`allowMobileSimulatorToolsOutsideSandbox`](/docs/en/settings-reference#allowmobilesimulatortoolsoutsidesandbox) to `true` in your managed settings.
+
+> [!WARNING]
+>
+> When you set `allowMobileSimulatorToolsOutsideSandbox` to `true`, build scripts and apps that Claude runs with the simulator tools run on the Mac outside the sandbox.
+
+Add the key wherever you require the sandbox, which can be server-managed settings, the Mac, or both:
+
+* **[Server-managed settings](/docs/en/server-managed-settings)**: add the key if you set `sandbox.enabled` to `true` and `sandbox.allowUnsandboxedCommands` to `false` there.
+* **The Mac**: add the key if you set `sandbox.enabled` to `true` and `sandbox.allowUnsandboxedCommands` to `false` in the Mac's [MDM profile or managed settings file](/docs/en/managed-settings#where-each-mechanism-stores-the-policy). Add it to the `com.anthropic.claudecode` MDM profile if that profile [sets any policy key](/docs/en/managed-settings#how-claude-code-combines-managed-sources). Otherwise, add it to the managed settings file.
+
+If you set `disableMobileSimulatorTools` to `true`, or `allowedWorkspaceFolders` on the Mac, remove whichever you set: the tools stay off while either is set, even with `allowMobileSimulatorToolsOutsideSandbox`.
+
+This `managed-settings.json` keeps the required sandbox and turns Claude's simulator tools back on:
+
+```json managed-settings.json theme={null}
+{
+  "sandbox": {
+    "enabled": true,
+    "allowUnsandboxedCommands": false
+  },
+  "allowMobileSimulatorToolsOutsideSandbox": true
+}
+```
+
+On each Mac, have the user quit and reopen Claude Desktop so it reloads managed settings.
+
+To confirm the change, have a developer open the simulator pane and ask Claude to build and run their app.
+
+If the pane still shows "Claude's iOS Simulator tools are turned off by your organization." after a restart, check for a misconfiguration, for example:
+
+* You require the sandbox in server-managed settings and on the Mac, and you set the key in only one. Add it to both.
+* You set the key in the managed settings file on a Mac whose MDM profile sets a policy key. Move it to the profile.
+* You set the key to the string `"true"`. Use the Boolean `true`.
 
 ## Test your app on an iPhone Duo
 
@@ -29165,8 +29254,8 @@ The remote machine also needs the following:
 | Component | Requirement |
 | - | - |
 | Platform | Linux, macOS, or Windows on x86_64 or arm64, meeting the [system requirements](/docs/en/setup#system-requirements). If the remote machine runs Windows, check [what works differently](/docs/en/desktop-ssh-admin#windows-remote-machines). |
-| SSH server | SFTP enabled, which some features and connections need. Without SFTP on a Linux or macOS remote machine, you can't preview images or documents, attach files, use the diff view, or use [your computer's plugins](/docs/en/desktop-ssh-admin#plugins-and-skills-that-desktop-copies). If your computer runs Windows and you use [Claude Desktop's built-in SSH client](#use-your-ssh-config-keys-or-a-jump-host), you can't connect without SFTP. |
-| Home directory | About 1 GB free, on a file system that isn't mounted `noexec`, because Claude Code runs from `~/.claude/remote/`. The first time you connect, Desktop installs Claude Code and a [helper program](/docs/en/desktop-ssh-admin#what-claude-desktop-puts-on-a-remote-machine) there. |
+| SSH server | SFTP enabled |
+| Home directory | About 1 GB free, on a file system that isn't mounted `noexec`. When you first connect, Claude Desktop installs Claude Code and a [helper program](/docs/en/desktop-ssh-admin#what-claude-desktop-puts-on-a-remote-machine) in `~/.claude/remote/`. |
 | Shell | The shell set for your account has to [run commands sent over SSH](/docs/en/desktop-ssh-troubleshooting#failure-after-login). |
 | Network | The [network access that Claude Code requires](/docs/en/network-config#network-access-requirements). If the remote machine runs Linux and needs a proxy or a CA certificate, [set it for SSH sessions](/docs/en/desktop-ssh-troubleshooting#set-a-proxy-or-a-ca-certificate-for-ssh-sessions). |
 
@@ -29188,9 +29277,13 @@ Select **Add SSH connection**. If you don't see it, open the **Other machines** 
 
 **2. Enter the host**
 
-In the **SSH host** field, enter a name from `~/.ssh/config`, such as `devbox`, or `user@hostname`, such as `dev@build.example.com`.
+In the **SSH host** field, enter one of the following:
 
-If your `ssh` command sets only a port, a user, or a key file, you can paste it whole, such as `ssh -p 2222 -i ~/.ssh/id_ed25519 dev@build.example.com`. If it has any other option, such as `-J`, put all its settings in a `Host` entry in [`~/.ssh/config`](#use-your-ssh-configuration), and enter that entry's name.
+* A name from `~/.ssh/config`, such as `devbox`
+* A `user@hostname` address, such as `dev@build.example.com`
+* An `ssh` command that sets only a port, a user, or a key file, such as `ssh -p 2222 -i ~/.ssh/id_ed25519 dev@build.example.com`
+
+For any other `ssh` option, such as `-J`, use a `Host` entry in [`~/.ssh/config`](#use-your-ssh-configuration).
 
 **3. Test the connection**
 
@@ -29206,15 +29299,13 @@ If `Connection failed` appears, see [Troubleshoot SSH sessions](/docs/en/desktop
 
 **4. Save the connection**
 
-To choose where Desktop creates a [worktree](/docs/en/desktop#run-a-session-in-its-own-worktree) when a new session uses one, enter a folder on the remote machine, such as `~/worktrees`, in the optional **Worktree folder** field. On a Windows remote machine, Desktop ignores this field and creates the worktree inside your project folder.
-
-Select **Add SSH connection** to save the connection.
+Select the **Add SSH connection** button.
 
 **5. Choose the project folder**
 
-If the **Select remote folder** dialog doesn't open by itself after you save, select **Choose folder** beside the environment selector. If that opens a menu, select **Folders** if you see it, then the **Open a folder on** item that names your connection.
-
 In the **Select remote folder** dialog, open the folder that contains your code, then select **Select folder**.
+
+If you don't see the dialog, select **Choose folder** beside the environment selector. If a menu opens, select **Folders** if you see it, then the **Open a folder on** item for your connection.
 
 **6. Answer the workspace trust dialog**
 
@@ -29230,39 +29321,32 @@ To open the remote machine's dev server in your browser, [forward its port](/doc
 
 ### Set the worktree folder on an existing connection
 
-To set the worktree folder on an SSH connection that you already have, open its settings. Open the [environment selector](/docs/en/desktop#start-a-session), hover over the connection under **SSH** or **Other machines**, and click the gear icon. If you see **Edit connection…**, select it. In **Worktree folder**, enter a folder on the remote machine, such as `~/worktrees`, and select **Save changes**.
+To choose where Desktop creates [worktrees](/docs/en/desktop#run-a-session-in-its-own-worktree) on a remote machine, follow these steps:
 
-If your organization restricts which folders sessions may use, Desktop hides the field and keeps worktrees inside the project. On a [Windows remote machine](/docs/en/desktop-ssh-admin#windows-remote-machines), Desktop ignores the field and creates the worktree inside your project folder.
+**1. Open the connection's settings**
+
+In the [environment selector](/docs/en/desktop#start-a-session), hover over the connection under **SSH** or **Other machines**, and click the gear icon. If you see **Edit connection…**, select it.
+
+**2. Enter the folder**
+
+In the **Worktree folder** field, enter a folder on the remote machine, such as `~/worktrees`, and select **Save changes**.
+
+On a Windows remote machine, or if your organization restricts which folders sessions may use, Desktop keeps worktrees inside the project folder.
 
 ### Check a new host key
 
-To check a new host key, compare the fingerprint that Claude Desktop or `ssh` shows with the machine's own fingerprint. A host key is the key that a remote machine presents to prove which machine it is, and its fingerprint is a short form of that key.
+A host key proves which machine you're connecting to. To check a new host key, compare the fingerprint that Claude Desktop or `ssh` shows with the machine's own fingerprint.
+
+Desktop's dialog or the `ssh` message names the machine, which can be a [jump host](#use-your-ssh-configuration). To get that machine's own fingerprint, do one of the following:
+
+* **Someone else manages the machine**: ask them for its host key fingerprint
+* **You manage it, and it runs Linux or macOS**: run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the machine, at its console or over a connection that you already trust. If you were shown an ECDSA or RSA key, replace `ed25519` with `ecdsa` or `rsa`.
+
+If the fingerprints match, select **Trust and connect** or **Trust new key** in Desktop, or answer `yes` in the terminal.
 
 > [!WARNING]
 >
-> Your computer saves a host key that you trust. After that, it connects to whatever presents that key, without asking again. Something may be intercepting the connection, so check the key before you select **Trust and connect**.
-
-You check the key with the same steps in Desktop and in the terminal:
-
-**1. See which machine the key belongs to**
-
-Read the machine's name in the title of Desktop's dialog, or in the message that `ssh` prints. If the title is `Connect through <jump host> for the first time?`, the key belongs to the jump host, the machine that your connection passes through. Note the key type beside the fingerprint, such as `ED25519`, which you need in the next step.
-
-**2. Get the machine's fingerprint**
-
-Get the fingerprint from the machine itself, not over the connection that you're checking:
-
-* **Someone else manages the machine**: ask them for its host key fingerprint
-* **You manage it, and it runs Linux or macOS**: run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the machine, at its console or over a connection that you already trust. For an ECDSA or RSA key, replace `ed25519` with `ecdsa` or `rsa`.
-
-**3. Compare the fingerprints**
-
-Trust the key only if the two fingerprints match:
-
-* **They match**: select **Trust and connect** or **Trust new key** in Desktop, or answer `yes` in the terminal
-* **They differ, or you can't check**: don't connect. Select **Cancel** in Desktop, or answer `no` in the terminal. If someone else manages the machine, tell them which fingerprint you were shown.
-
-If a troubleshooting step sent you here, go back to that step after either result.
+> If the fingerprints differ, or you can't check them, don't connect: something may be intercepting the connection.
 
 ### Use your SSH config, keys, or a jump host
 
@@ -29272,40 +29356,36 @@ Enter the name of a `Host` entry in the **SSH host** field to connect with that 
 
 > [!NOTE]
 >
-> If you sign in with a Claude account on Windows, you connect through a built-in SSH client instead of Microsoft's OpenSSH client when either of these is true:
->
-> * You installed Desktop from the Microsoft Store
-> * You don't have Microsoft's OpenSSH 9.4 or later
->
-> The built-in client doesn't support some setups, such as `ProxyJump`, Kerberos, and SSH certificates (`CertificateFile`). If you need one of them, or the built-in client ignores another setting in your SSH config, [connect through Microsoft's OpenSSH client](/docs/en/desktop-ssh-troubleshooting#connect-on-windows-without-the-openssh-client).
+> If you sign in with a Claude account on Windows, Desktop can use its built-in SSH client instead of `ssh`, for example when you installed Desktop from the Microsoft Store. To use setups such as `ProxyJump`, Kerberos, and SSH certificates (`CertificateFile`), [connect through Microsoft's OpenSSH client](/docs/en/desktop-ssh-troubleshooting#connect-on-windows-without-the-openssh-client).
 
 Forwarding and `RemoteCommand` work differently from `ssh` in a terminal:
 
-* **Forwarding**: on its connection to the remote machine, Desktop leaves agent, port, and X11 forwarding off, whatever your SSH config sets. Some forwarding can [stay on](/docs/en/desktop-ssh-admin#forwarding-that-desktop-doesnt-turn-off), for example through a `ProxyCommand` that runs `ssh`.
-* **`RemoteCommand`**: Desktop doesn't run it. If you use it to get into a container, see [Sessions in a container](/docs/en/desktop-ssh-troubleshooting#sessions-in-a-container).
+* **Forwarding**: Desktop turns off agent, port, and X11 forwarding on its connection to the remote machine. See [what can stay on](/docs/en/desktop-ssh-admin#forwarding-that-desktop-doesnt-turn-off).
+* **`RemoteCommand`**: Desktop skips it. If you use it to get into a container, see [Sessions in a container](/docs/en/desktop-ssh-troubleshooting#sessions-in-a-container).
 
 ## Use your plugins, MCP servers, skills, and hooks in an SSH session
+
+Claude Desktop brings part of your setup to an SSH session, and you set up the rest on the remote machine.
 
 ### Plugins, connectors, and MCP servers from Desktop
 
 In an SSH session, you can use plugins, connectors, and MCP servers from Claude Desktop as follows:
 
 * **Plugins and skills**: when each session starts, Desktop copies most of your enabled [user-scope](/docs/en/plugins/install#choose-an-install-scope) plugins, and most of your Claude account's [plugins](/docs/en/plugins/install#plugins-from-your-claude-ai-account) and [skills](/docs/en/skills#how-synced-skills-behave), to the remote machine. The session lists the plugins that Desktop omitted. If a plugin's hooks don't run in the session, see [Plugin hooks that don't run in an SSH session](/docs/en/desktop-ssh-troubleshooting#plugin-hooks-that-dont-run-in-an-ssh-session).
-* **[Connectors](/docs/en/desktop#connect-external-tools) from your Claude account**: keep Desktop connected to the remote machine while a task calls a connector, because connector calls usually go through Desktop on your computer
+* **[Connectors](/docs/en/desktop#connect-external-tools) from your Claude account**: these work while Desktop is connected to the remote machine
 * **MCP servers from `claude_desktop_config.json`**: on the remote machine, install the commands that these servers run, because most of the servers start on that machine. If a server is missing from the session, [find out why](/docs/en/desktop-ssh-troubleshooting#mcp-servers-that-are-missing-or-wait-for-sign-in).
 
 > [!WARNING]
 >
-> Desktop doesn't redact the plugins and skills that it copies, so a secret in a copied file, such as a plugin's `.mcp.json`, is copied too. Connect only to machines that you trust with those files.
->
-> Desktop also sends each MCP server's arguments, and its environment variables that start with `MCP_`, from `claude_desktop_config.json` to the remote machine unchanged. Keep secrets out of them unless you trust the remote machine with those secrets.
+> Desktop copies plugin and skill files as they are, and sends the arguments and `MCP_` environment variables of the MCP servers in `claude_desktop_config.json` to the remote machine. Keep secrets out of them unless you trust the machine with those secrets.
 
 ### Set up skills, hooks, MCP servers, and Git credentials
 
-Claude Desktop doesn't copy the following skills, hooks, settings, MCP servers, and Git credentials from your computer, so set them up on the remote machine, then start a new session:
+Claude Desktop doesn't copy the following from your computer, so set them up on the remote machine, then start a new session:
 
-* **Skills, hooks, and settings**: copy your `~/.claude/skills/` folder to `~/.claude/` on the remote machine, and copy your hooks and other settings from `~/.claude/settings.json` into the same file there. Copy your hook scripts too, and update the script paths in your hooks.
-* **MCP servers**: add the servers in your `~/.claude.json` or a project's `.mcp.json` to the same file on the remote machine, and on that machine install the commands that those servers run
+* **Skills in `~/.claude/skills/`**: copy the folder to `~/.claude/` on the remote machine
+* **Hooks and settings in `~/.claude/settings.json`**: copy them into the same file on the remote machine. Copy your hook scripts too, and update the script paths in your hooks.
+* **MCP servers in `~/.claude.json` or a project's `.mcp.json`**: add them to the same file on the remote machine, and on that machine install the commands that those servers run
 * **Git credentials**: set up a credential on the remote machine for commands that need one, such as `git push`, because Desktop connects with SSH agent forwarding off
 
 Only the SSH session itself is signed in through Desktop, so if a hook or script runs `claude`, [sign in to Claude Code](/docs/en/authentication) on the remote machine too. That sign-in is saved on the remote machine until you log out there.
@@ -29321,28 +29401,32 @@ The task stops if the remote machine restarts, or if that machine ends your proc
 
 ### Keep a task running overnight
 
-To keep a task running overnight, keep Claude Code signed in on the remote machine, because a task can't continue while that sign-in is expired. Claude Desktop on your computer signs Claude Code in for you, unless your organization runs Desktop on a [third-party provider](/docs/en/third-party-integrations): in that case, see the [third-party SSH guide](https://claude.com/docs/third-party/claude-desktop/ssh-remote-sessions).
+With a Claude account, Claude Desktop signs Claude Code in on the remote machine, and a task waits or stops when that sign-in expires. Some plans and organizations get a sign-in that lasts up to 30 days. If yours does, it comes at your next sign-in to Desktop with an SSH connection saved.
 
-Desktop can give Claude Code a sign-in that lasts up to 30 days, so that a task can keep running with the computer asleep or off. Not every plan and organization gets this sign-in. If yours does, it comes at your next sign-in to Desktop with an SSH connection saved. To get it sooner, sign out of Desktop and sign in again while no SSH session is running a task.
-
-Desktop doesn't show whether you have the longer sign-in, so also do one of the following before you leave:
+Desktop doesn't show whether you have the longer sign-in, so do one of the following before you leave:
 
 * **The task needs six hours or less**: before you close your laptop or quit Desktop, send your last message, then wait two minutes after Claude starts to respond, so that Desktop can renew the sign-in.
-* **The task needs more than six hours**: keep Desktop connected, because Desktop can renew the sign-in only while it's running, signed in, and connected to the machine. Keep your computer awake and online, with the lid open. For the remote machine and any [jump host](#use-your-ssh-configuration), use a login that works without a prompt, so that Desktop can reconnect on its own after a network loss.
+* **The task needs more than six hours**: keep Desktop running and connected, and your computer awake and online with the lid open, so that Desktop can renew the sign-in. For the machine and any jump host, use a login that doesn't ask for a password, passphrase, or code, so that Desktop can reconnect after a network loss.
 
 Desktop doesn't show how much time the sign-in has left, so for a task that must not stop, start a [cloud session](/docs/en/desktop#run-long-running-tasks-in-the-cloud).
 
+### Reduce permission prompts and questions
+
+Claude can stop to ask you something in every permission mode. To have Claude ask less often while you're away, do one or both of the following:
+
+* **Allow more steps**: choose [Auto mode](/docs/en/desktop#choose-a-permission-mode), or add [allow rules](/docs/en/permissions#manage-permissions) to `~/.claude/settings.json` on the remote machine
+* **Deny steps that need your approval**: before you start the session, set [`permissions.denyInsteadOfPrompting`](/docs/en/settings-reference#permissions-denyinsteadofprompting) to `true` in the remote machine's `~/.claude/settings.json`. Requires Claude Code v2.1.319 or later on the remote machine.
+
+If you set the `permissions.denyInsteadOfPrompting` key, remove it when you're back. Until then, Claude Code denies steps that need your approval and [omits its question and plan tools](/docs/en/settings-reference#what-else-denyinsteadofprompting-stops).
+
 ### Prepare a task before you disconnect
 
-Update Claude Desktop before you start a long task: if it updates while the task is running, it can't always reconnect to the task.
+The following can delay or end a task while you're away, or keep Claude Desktop from reconnecting to it:
 
-The following can delay or end a task while you're away, or keep Desktop from reconnecting to it:
-
-* **Permission prompts**: to reduce permission prompts, choose [Auto mode](/docs/en/desktop#choose-a-permission-mode), if it's available to you, or add [allow rules](/docs/en/permissions#manage-permissions) to `~/.claude/settings.json` on the remote machine
-* **Other permission prompts**: to have Claude Code deny a step instead of prompting you, set [`permissions.denyInsteadOfPrompting`](/docs/en/settings-reference#permissions-denyinsteadofprompting) to `true` in `~/.claude/settings.json` on the remote machine, before you start the session. Until you remove the key, Claude Code also denies those steps while you're there to answer. Claude works without the [tools that ask you a question or present a plan](/docs/en/settings-reference#what-else-denyinsteadofprompting-stops). Requires Claude Code v2.1.319 or later [on the remote machine](/docs/en/desktop-ssh-admin#files-and-processes-on-the-remote-machine).
-* **Questions and plans**: Claude can still stop and wait for you in every permission mode, for example with a question or a plan when [`permissions.denyInsteadOfPrompting`](/docs/en/settings-reference#permissions-denyinsteadofprompting) isn't set
-* **Worktrees and folder restrictions**: start the session without a [worktree](/docs/en/desktop#run-a-session-in-its-own-worktree), because edits in a worktree can fail while Desktop is disconnected. Keep Desktop connected if your organization restricts which folders sessions may use, because edits, reads, and searches can fail while it's disconnected, with or without a worktree.
-* **Workflows**: keep Desktop connected if the task starts a [workflow](/docs/en/workflows), because while Desktop is disconnected, a new workflow can fail after up to 10 minutes
+* **Desktop updates**: update Desktop before you start a long task, because it can't always reconnect to a task that was running when it updated
+* **Worktrees**: start the session without a [worktree](/docs/en/desktop#run-a-session-in-its-own-worktree), because edits in a worktree can fail while Desktop is disconnected
+* **Folder restrictions**: if your organization restricts which folders sessions may use, keep Desktop connected, because Claude can otherwise fail to edit or read files
+* **Workflows**: keep Desktop connected if the task starts a [workflow](/docs/en/workflows), because a new workflow can fail while Desktop is disconnected
 * **Login nodes**: if your **SSH host** leads to several machines, such as a cluster's login nodes, save one machine's hostname instead, so Desktop reconnects to the machine running the task
 * **[Connectors](/docs/en/desktop#connect-external-tools)**: keep Desktop connected if the task calls a connector, because connector calls usually go through Desktop and can fail while Desktop is disconnected
 
@@ -30055,6 +30139,16 @@ Rerun the same `ssh` command with `-v -S none` added, and don't enter a password
 * **A fingerprint doesn't match, or you can't check it**: don't connect again. Remove the saved key: under `Host '<name>' is known`, the line `Found key in <file>:<line>` names the file that contains it. Run `ssh-keygen -R "<name>" -f <file>`. If you keep host keys in more than one file, remove the key from each. If you can't change a file, tell whoever manages your computer.
 * **Every fingerprint matches**: retry in Desktop. If Desktop refuses the key again, [get Desktop's logs](#get-claude-desktops-logs).
 
+### Old encryption methods and `Incompatible SSH server`
+
+If an SSH server or your own key uses an old encryption method, you see the warning `Claude may stop connecting to <host>` or the error `Incompatible SSH server`. To see which method it is, select **Details** in the warning or **View details** in the error.
+
+Make the change for that method, then quit and reopen Claude Desktop:
+
+* **`SSH key exchange`, or `no matching key exchange method`**: update OpenSSH on the server, or on the jump host if the text says `jump host`. If its `sshd_config` has a `KexAlgorithms` line, add `ecdh-sha2-nistp521`, which Claude Desktop accepts, and reload `sshd`.
+* **`SSH key type ssh-dss (DSA)`**: create an Ed25519 key with `ssh-keygen -t ed25519`, and add its public key to `~/.ssh/authorized_keys` on the server. Set the connection's **SSH key (optional)** field to the new private key's path, then remove the DSA key from your SSH agent with `ssh-add -d` and that key's path.
+* **`no matching` followed by `host key type`, `cipher`, or `MAC`**: ask the server's administrator to update its SSH server
+
 ### Remote setup failure after SSH login
 
 These messages mean that the SSH login worked, but Claude Desktop couldn't copy Claude Code to `~/.claude/remote/` on the remote machine or start it there:
@@ -30093,7 +30187,7 @@ If the same card keeps coming back, [get Desktop's logs](#get-claude-desktops-lo
 While Claude Desktop is disconnected, a task can stop or wait, for example:
 
 * **Claude Code's sign-in on the remote machine expired**: the task waits until Desktop reconnects, or stops with `Claude Code on <host> stopped when its sign-in ended`. To avoid this next time, follow [Keep a task running overnight](/docs/en/desktop-ssh#keep-a-task-running-overnight).
-* **Claude needs an approval or an answer from you**: to have Claude ask less often, see [Prepare a task before you disconnect](/docs/en/desktop-ssh#prepare-a-task-before-you-disconnect)
+* **Claude needs an approval or an answer from you**: to have Claude ask less often, see [Reduce permission prompts and questions](/docs/en/desktop-ssh#reduce-permission-prompts-and-questions)
 
 To continue a task that stopped while you were away, open its session, then select **Try again** or send a message in the task's conversation.
 
@@ -30625,6 +30719,7 @@ The following table lists error messages and the section or step for each.
 | `tools.N.custom.name: String should have at most 128 characters` | [Request errors](#mcp-tool-name-over-128-characters) |
 | `tool_use.name: String should have at most 200 characters` | [Request errors](#tool-use-name-over-200-characters) |
 | `There's an issue with the selected model` | [Request errors](#theres-an-issue-with-the-selected-model) |
+| `Switched to <fallback> because <model> is not available` | [When a model is not available to your account](/docs/en/model-config#when-a-model-is-not-available-to-your-account) |
 | `Model ... is not a recognized model id` | [Request errors](#model-is-not-a-recognized-model-id) |
 | `Model ... not found` | [Request errors](#model-not-found) |
 | `Couldn't confirm model ... with the API` | [Request errors](#couldnt-confirm-model-with-the-api) |
@@ -35498,14 +35593,16 @@ When Claude Code refuses the Write tool, the message ends `and cannot be written
 When Claude tries to write a file and the tool call fails with this message, the path is outside the session's [working directories](/docs/en/permissions#working-directories) and [`permissions.blockWritesOutsideWorkingDirectories`](/docs/en/settings-reference#permissions-blockwritesoutsideworkingdirectories) is on:
 
 ```text wrap theme={null}
-<path> is outside <dirs>; the permissions.blockWritesOutsideWorkingDirectories setting blocks writes outside the working directories. Ask the user to add the directory with /add-dir, or to remove that setting.
+<path> is outside <dirs>; the permissions.blockWritesOutsideWorkingDirectories setting blocks writes outside the working directories. Ask the user to add the directory with /add-dir, or to remove that setting and restart Claude Code.
 ```
 
 Claude Code refuses that write in every permission mode. The refusal can also read:
 
 ```text wrap theme={null}
-<path>: Writes outside the working directories are blocked (permissions.blockWritesOutsideWorkingDirectories). Add the directory with /add-dir, or remove that setting.
+<path>: Writes outside the working directories are blocked (permissions.blockWritesOutsideWorkingDirectories). Add the directory with /add-dir, or remove that setting and restart Claude Code.
 ```
+
+Before v2.1.347, both messages ended with `remove that setting`.
 
 **What to do:**
 
@@ -37037,8 +37134,12 @@ A read that the operating system denied, such as on a root-only file, doesn't pr
 
 **What to do:**
 
-* If you administer the machine, fix the problem the `Detail:` line names so the deployed source can be read, or remove the source
-* If you don't, send the message to your administrator. Nothing in your own settings files causes or clears this error
+* If your message says `Reading them timed out` or `The read did not finish`, try again, and contact your administrator if it keeps happening. On macOS, you can see a timeout such as `plutil timed out after 5 seconds` with a valid [managed preferences profile](/docs/en/managed-settings#choose-a-delivery-mechanism)
+* Otherwise:
+  * If you administer the machine, fix the problem that the `Detail:` line names so the deployed source can be read, or remove the source
+  * If you don't, send the message to your administrator
+
+Before v2.1.321, `plutil did not finish converting it` on the `Detail:` line can mean that Claude Code timed out reading a valid profile. Update to v2.1.321 or later, which names the cause and reads the profile a second time after a timeout.
 
 Before v2.1.285, only sessions signed in with claude.ai or Claude Console credentials exited with this message, and a read that the operating system denied produced it too.
 
@@ -37269,7 +37370,7 @@ Before v2.1.305, an interactive session printed the warning on stderr at startup
 
 ### Unrecognized model ID on a request
 
-Claude Code sent a request for a model ID that your Claude Code version doesn't recognize, and found no [`modelOverrides`](/docs/en/model-config#override-model-ids-per-version) entry that maps that ID to a model it does recognize. Claude Code still sends the request with the ID as you configured it, and doesn't exit or switch models.
+Claude Code sent a request for a model ID that your Claude Code version doesn't recognize, and found no [`modelOverrides`](/docs/en/model-config#override-model-ids-per-version) entry that maps that ID to a model it does recognize. Claude Code still sends the request with the ID as you configured it.
 
 ```text theme={null}
 [claude-code:unrecognized_model] {"model":"my-proxy-model","query_source":"sdk"}
@@ -39722,6 +39823,8 @@ This example returns a project summary as JSON with session metadata, with the t
 ```bash theme={null}
 claude -p "Summarize this project" --output-format json
 ```
+
+To avoid treating an error as Claude's answer, check the `is_error` field before you use the `result` field. If an [API error](/docs/en/agent-sdk/agent-loop#handle-the-result) such as a failed sign-in or a rate limit ends the run, `is_error` is `true`. The `subtype` field is still `"success"`.
 
 To get output conforming to a specific schema, use `--output-format json` with `--json-schema` and a [JSON Schema](https://json-schema.org/) definition. The response includes metadata about the request (session ID, usage, etc.) with the structured output in the `structured_output` field.
 
@@ -54347,7 +54450,7 @@ A Markdown table with more than 200 rows renders its first 200 rows followed by 
 
 ### Auto-compaction stops with a thrashing error
 
-If you see `Autocompact is thrashing: the context refilled to the limit...`, automatic compaction succeeded but a file or tool output immediately refilled the context window several times in a row. Claude Code stops retrying to avoid wasting API calls on a loop that isn't making progress.
+If you see `Autocompact is thrashing: the context refilled to the limit...`, automatic compaction succeeded but the context immediately refilled to the limit several times in a row. One cause is a large file or tool output.
 
 To recover:
 
@@ -56255,7 +56358,7 @@ The [setup script](/docs/en/cloud-environments#setup-scripts) exited with a non-
 
 Common causes:
 
-* A package install failed because the registry isn't in your [network access level](/docs/en/cloud-environments#access-levels). **Limited** with **Allow package managers** checked covers most package managers; **None** blocks them all.
+* A package install failed because the registry isn't in your [network access level](/docs/en/cloud-environments#access-levels). **Limited** with **Allow package managers** checked covers most package managers; **None** blocks their public registries.
 * The script references a file or path that doesn't exist in a fresh clone.
 * A command that works locally needs a different invocation on Ubuntu.
 
@@ -57422,6 +57525,8 @@ Above the table, turn on **Only allowed accounts can be linked**, which is off b
 **4. Unlink accounts you don't approve**
 
 When you unlink an account, features such as Code Review stop working on its repositories for your Claude organization. Scheduled tasks that a [Claude agent identity](https://claude.com/docs/claude-tag/concepts/agent-identity) runs on those repositories turn off. Members' own [cloud scheduled tasks](/docs/en/routines) stay on.
+
+If your organization runs [Claude Approvals](/docs/en/approvals) on the account's repositories, [turn off Approvals](/docs/en/approvals-setup#turn-off-approvals) there before you unlink, or a required check can block merges.
 
 To see the accounts that aren't allowed, expand **Not allowed** for organizations and **Linked personal accounts** for personal accounts. Select the linked accounts to remove and click **Unlink**, or click **Allow** for the ones to keep.
 
@@ -58727,17 +58832,17 @@ This notice means the server's checks aren't reaching your session, so Claude Co
 We're changing auto mode to no longer charge for classifier requests in Claude Code. However, this session isn't eligible.
 ```
 
-On your account those requests count toward your token usage, unless [the API has stopped accepting them](#stop-approval-prompts-behind-a-gateway). At the prompt, Claude Code holds the first action it would check that way until you answer. Auto mode keeps working, and its classifier requests are billed as they were before, unless [the API has stopped accepting them](#stop-approval-prompts-behind-a-gateway).
+Auto mode keeps working, and on your account those requests count toward your token usage as before, unless [the API has stopped accepting them](#stop-approval-prompts-behind-a-gateway).
 
 The most common cause is an LLM gateway or proxy between Claude Code and the API, and when Claude Code can identify one, the notice names it. Press **Enter** to continue. If a gateway is the cause, see [Make the session eligible](#make-the-session-eligible) to keep the notice from appearing in new sessions.
 
 ## Respond to the notice
 
-The notice holds the action until you answer it:
+When you see the notice at the Claude Code prompt, Claude Code pauses the action it was about to check until you answer:
 
-* **Enter** continues: the held action and the rest of the session use Claude Code's own classifier requests, billed as token usage as before, unless [the API has stopped accepting them](#stop-approval-prompts-behind-a-gateway). The notice doesn't appear again in that session. When the notice named a gateway, acknowledging it keeps it from reappearing on this machine for 24 hours. When it didn't, the notice returns the next time a session falls back.
-* **Esc** or **Ctrl+C** cancels: the held action doesn't run and the current turn stops, with the session still in auto mode. Nothing is remembered, so the notice appears again before the next checked action.
-* To stop using auto mode instead, switch permission modes with `Shift+Tab` after you answer.
+* **Press Enter to continue**: the paused action and the rest of the session use Claude Code's own classifier requests, billed as token usage as before, unless [the API has stopped accepting them](#stop-approval-prompts-behind-a-gateway). The notice doesn't appear again in that session. When the notice named a gateway, acknowledging it keeps it from reappearing on this machine for 24 hours.
+* **Press Esc or Ctrl+C to cancel**: the paused action doesn't run and the current turn stops, with the session still in auto mode. The notice appears again before the next checked action.
+* **Stop using auto mode**: after you answer, switch permission modes with `Shift+Tab`.
 
 Your session continues in auto mode when the notice can't wait for an answer, as in [non-interactive mode](/docs/en/headless). On v2.1.337 or later, if [the API has stopped accepting Claude Code's own classifier requests](#stop-approval-prompts-behind-a-gateway), Claude Code can deny the actions auto mode would check.
 
@@ -58778,6 +58883,16 @@ On a Pro, Max, Ultra, or Team plan, you never see the notice. To find out which 
 To check a session that's in auto mode, run `/status` at the Claude Code prompt: its **Auto mode server** row reads `Enabled` while the server's checks decide the session's actions and `Disabled` once the session has fallen back.
 
 When a gateway cuts responses short or rewrites the results into a form Claude Code can't read, you get denials with no verdict in place of this notice; see [Server-side classifier review](/docs/en/permission-modes#server-side-classifier-review).
+
+## Find classifier requests in your usage data
+
+If you use credentials such as an API key, [cloud account](/docs/en/third-party-integrations), or Enterprise `/login` sign-in, your `/usage` and OpenTelemetry totals include Claude Code's own classifier requests on v2.1.326 and later:
+
+* **In the [`/usage`](/docs/en/costs#track-your-costs) dialog in your terminal**: find the [classifier's model](/docs/en/permission-modes#default-classifier-model), Claude Sonnet 5 by default, under the `Usage by model` label. The row includes any other usage of that model.
+* **In the [cost](/docs/en/monitoring-usage#cost-counter) and [token](/docs/en/monitoring-usage#token-counter) metrics**: filter for `"auxiliary"` in the `query_source` attribute and group by the `model` attribute. The result includes any other `"auxiliary"` usage of the classifier's model.
+* **In [`api_request` events](/docs/en/monitoring-usage#api-request-event)**: filter for `"auto_mode"` in the `query_source` attribute to see individual requests. The result can include other auto mode checks. Requires Claude Code v2.1.349 or later.
+
+You won't find the individual requests in the [session transcript](/docs/en/sessions#where-transcripts-are-stored).
 
 ## Related resources
 
@@ -59215,7 +59330,7 @@ The policy name is only a category, and `claude auto-mode defaults` doesn't list
 
 * **For this call only**: tell Claude to do it, naming the action and its target, such as "overwrite `data/seed.json`"
 * **For a destination you trust, such as a package registry**: add it to [`autoMode.environment`](#define-trusted-infrastructure)
-* **For a routine action you want allowed from now on**: describe it in an [`autoMode.allow`](#override-the-block-and-allow-rules) entry
+* **For a routine action you want allowed from now on**: describe it in an [`autoMode.allow`](#override-the-block-and-allow-rules) entry, such as "Deploying `my-app` to staging is allowed", in [settings that the classifier reads](#where-the-classifier-reads-configuration), usually `~/.claude/settings.json`. To keep the built-in rules, include `"$defaults"` in the `allow` list. If your project's `CLAUDE.md` or [auto memory](/docs/en/memory#auto-memory) already allows the action, add the entry anyway, because the classifier might not count those files as your approval.
 
 After you add an entry, ask Claude to retry so the classifier checks the call again.
 
@@ -64160,13 +64275,16 @@ The agent proxy attaches a secret to a request when the request's host matches o
 
 With the [unified HIPAA configuration](#network-access-with-the-unified-hipaa-configuration) applied, an Owner has to allow the host first.
 
+> [!NOTE]
+>
+> To send a secret with a setup script's request, [put `with-network-secrets` before the command](#use-an-api-key-in-a-setup-script).
+
 #### Requests that never get the secret
 
 The agent proxy never attaches a secret you add to these requests:
 
 * **GitHub**: the [GitHub proxy](#github-proxy) authenticates requests to GitHub instead, so you don't need a network secret for it
 * **The Anthropic API and public package registries**: `api.anthropic.com`, `registry.npmjs.org`, `jsr.io`, `npm.jsr.io`, `pypi.org`, `files.pythonhosted.org`, `index.crates.io`, and `proxy.golang.org`. If your program calls the Claude API with a Console API key, see [Fix blocked Claude API calls](#call-the-claude-api)
-* **Setup script requests**: Claude Code connects to the agent proxy when it launches, after the [setup script](#setup-scripts) has run
 * **Claude Code's telemetry export**: Claude Code sends its [telemetry export](/docs/en/monitoring-usage#telemetry-from-cloud-sessions-and-claude-tag) itself rather than through a command it runs, and that request doesn't go through the agent proxy
 
 ### Select an environment from the CLI
@@ -64366,7 +64484,7 @@ If your program has to run in the session, see [Allow API keys from other organi
 
 #### Allow API keys from other organizations
 
-If your program must run in cloud sessions, you can turn on the **Allow API keys and sign-ins from other organizations** setting for the claude.ai organization that runs your sessions. The setting isn't available to every organization or product.
+If your program must run in cloud sessions, you can turn on the **Allow API keys and sign-ins from any organization** setting for the claude.ai organization that runs your sessions. The setting isn't available to every organization or product.
 
 If your program creates or changes Managed Agents resources, skip this setting and run the program outside the session. Many of those requests fail even with the setting on, such as requests that send session events or run a deployment.
 
@@ -64545,7 +64663,7 @@ If your images are large or slow to pull, add `docker compose pull` or `docker c
 
 #### Add packages
 
-To add packages that aren't pre-installed, use a [setup script](#setup-scripts). The [environment cache](#environment-caching) keeps what the script installs, so packages you install there are available at the start of every session without reinstalling each time. You can also ask Claude to install packages mid-session, but those installs don't carry over to other sessions.
+To add packages that aren't pre-installed, use a [setup script](#setup-scripts). The [environment cache](#environment-caching) keeps what the script installs. You can also ask Claude to install packages mid-session, but those installs don't carry over to other sessions.
 
 ### Resource limits
 
@@ -64593,12 +64711,37 @@ A setup script has four constraints to write around:
 
 * **Exit zero**: if the script exits non-zero, the session [fails to start](/docs/en/web-quickstart#setup-script-failed) or starts without whatever the script failed to install. Append `|| true` to non-critical commands so an intermittent install failure doesn't fail the script.
 * **Finish within five minutes**: keep the script's total runtime under roughly five minutes so the [environment cache](#environment-caching) can build. When setup takes longer than that, the environment isn't cached. Run independent installs in parallel with `&` and `wait`, and move any single download that won't fit into a [SessionStart hook](#setup-scripts-vs-sessionstart-hooks) that launches it in the background. If new sessions stall or fail during setup, see [New sessions hang or time out during setup](/docs/en/web-quickstart#new-sessions-hang-or-time-out-during-setup).
-* **Network access for installs**: package installs need to reach registries. The default **Limited** level with **Allow package managers** checked covers [common package registries](#default-allowed-domains) including npm, PyPI, RubyGems, and crates.io. With **None** network access, installs fail.
-* **The environment's variables aren't set yet**: the script runs before the session sets the environment's [environment variables](#set-environment-variables). Set any value the script needs in the script itself.
+* **Network access for installs**: package installs need to reach registries. The default **Limited** level with **Allow package managers** checked covers [common package registries](#default-allowed-domains) including npm, PyPI, RubyGems, and crates.io. With **None** network access, registry installs that don't [use a network secret](#use-an-api-key-in-a-setup-script) fail.
+* **The environment's variables aren't set yet**: the script runs before the session sets the environment's [environment variables](#set-environment-variables). Set any value the script needs in the script itself. For an API key or token, first check whether you can [use a network secret](#use-an-api-key-in-a-setup-script).
+
+### Use an API key in a setup script
+
+If a setup script command needs an API key or token, [add a network secret](#add-network-secrets) for the host it calls and put `with-network-secrets` before the command. If the command honors `HTTPS_PROXY`, as `npm` and `curl` do, its HTTPS requests to that host get the secret. Some hosts, such as `registry.npmjs.org`, [don't get a secret](#requests-that-never-get-the-credential).
+
+> [!WARNING]
+>
+> The command and the programs it starts, such as a package's install scripts, can make requests with any of the environment's network secrets and with the session's [GitHub access](#github-proxy).
+
+This script installs a tool from a company's own registry, using the secret saved for `npm.example.com`. Some sessions start without `with-network-secrets`, so the script checks for it first:
+
+```bash theme={null}
+#!/bin/bash
+if command -v with-network-secrets; then
+  with-network-secrets npm install -g @example/cli --registry https://npm.example.com
+fi
+```
+
+If the script skipped the install, ask Claude to try the install command in the session, without `with-network-secrets`.
+
+When your script contains `with-network-secrets`, new sessions can start more slowly, because they can [run the script again](#environment-caching).
 
 ### Environment caching
 
 The setup script runs the first time you start a session in an environment. When setup completes within [roughly five minutes](#script-requirements), Anthropic snapshots the filesystem and reuses that snapshot as the starting point for later sessions. New sessions start with your dependencies, tools, and Docker images already on disk, and skip the setup script step. This keeps startup fast even when the script installs large toolchains or pulls container images. If setup takes longer than roughly five minutes, the environment isn't cached.
+
+> [!NOTE]
+>
+> If your script contains [`with-network-secrets`](#use-an-api-key-in-a-setup-script), the script can run again in each new session.
 
 The cache is a filesystem snapshot, so it keeps what the setup script writes to disk and loses anything that was only running. Packages you install, Docker images you pull, and files you write all carry over. A database the script started, a `docker compose up` stack, or any other background process doesn't; start those per session by asking Claude or with a [SessionStart hook](#setup-scripts-vs-sessionstart-hooks).
 
@@ -68371,7 +68514,7 @@ Claude Code prepends a short attribution block to the system prompt containing t
 
 The strip is positional, so it only works when the gateway forwards the `system` array unchanged. To keep the block out of the prompt without losing other system content, do the following:
 
-* Forward the `system` array exactly as received, keeping the block first. Prepending another system block or reordering the array defeats the strip, and the block then reaches the model and the prompt cache key.
+* If your gateway adds or moves another system block ahead of the attribution block, the model sees the attribution block and it becomes part of the prompt cache key. Forward the `system` array exactly as received, keeping the block first.
 * Keep the block in its own array entry, and don't convert `system` to a single string. The endpoint treats a merged block that starts with the attribution header as attribution in its entirety and drops everything merged into it, including the rest of the system prompt.
 * If your gateway must reshape system content, set [`CLAUDE_CODE_ATTRIBUTION_HEADER=0`](/docs/en/env-vars) so Claude Code omits the block. Anthropic and the cloud providers' Claude endpoints read the block for attribution, so omit it at the client rather than stripping or moving it in the gateway.
 
@@ -70482,11 +70625,13 @@ Tracing is off by default. To enable it, set both `CLAUDE_CODE_ENABLE_TELEMETRY=
 
 Spans redact user prompt text, tool input details, and tool content by default. Set `OTEL_LOG_USER_PROMPTS=1`, `OTEL_LOG_TOOL_DETAILS=1`, and `OTEL_LOG_TOOL_CONTENT=1` to include them.
 
-When tracing is active, Bash and PowerShell subprocesses automatically inherit a `TRACEPARENT` environment variable containing the W3C trace context of the active tool execution span. This lets any subprocess that reads `TRACEPARENT` parent its own spans under the same trace, enabling end-to-end distributed tracing through scripts and commands that Claude runs.
+When tracing is active, Claude Code can pass W3C trace context to the services and commands it calls, so they can add their own spans to Claude Code's trace:
 
-When tracing is active and Claude Code is connected directly to the Anthropic API, each model request carries a W3C `traceparent` header set to the `claude_code.llm_request` span's context, and the API's `traceresponse` header is recorded as a span link. Together these connect Claude Code's client-side spans to the server-side trace through any compliant intermediary. Outbound HTTP MCP requests carry `traceparent` the same way. The header is not sent to third-party providers.
+* **Model requests**: Claude Code adds the `traceparent` header to requests from your conversation and subagents sent directly to the Anthropic API, or to Claude Platform on AWS with `ANTHROPIC_AWS_BASE_URL` unset. On Amazon Bedrock, Google Cloud's Agent Platform, Microsoft Foundry, or Claude Platform on AWS with `ANTHROPIC_AWS_BASE_URL` set, add it by setting `CLAUDE_CODE_PROPAGATE_TRACEPARENT=1`. The header contains the `claude_code.llm_request` span's context.
+* **MCP requests over `http` or `sse`**: by default, Claude Code adds the `traceparent` header to these requests only when `ANTHROPIC_BASE_URL` is unset or points at the Anthropic API.
+* **Local commands**: by default, Claude Code sets the `TRACEPARENT` environment variable only when `ANTHROPIC_BASE_URL` is unset or points at the Anthropic API. Commands that get it include Bash, PowerShell, hook, and status line commands. For a Bash or PowerShell command that Claude runs, the variable contains the `claude_code.tool.execution` span's context.
 
-By default, the `traceparent` header on model and HTTP MCP requests is sent only when `ANTHROPIC_BASE_URL` is unset or points at the Anthropic API, since some proxies reject unrecognized headers. The subprocess `TRACEPARENT` variable is controlled by the same switch for consistency. If you run Claude Code through a custom `ANTHROPIC_BASE_URL` proxy and want trace context propagated, set `CLAUDE_CODE_PROPAGATE_TRACEPARENT=1`.
+If `ANTHROPIC_BASE_URL` points at a proxy that accepts unrecognized headers, set `CLAUDE_CODE_PROPAGATE_TRACEPARENT=1` to pass trace context to model requests, `http` and `sse` MCP requests, and local commands.
 
 In Agent SDK and non-interactive sessions started with `-p`, Claude Code also reads `TRACEPARENT` and `TRACESTATE` from its own environment when starting each interaction span. This lets an embedding process pass its active W3C trace context into the subprocess so Claude Code's spans appear as children of the caller's distributed trace. Interactive sessions ignore inbound `TRACEPARENT` to avoid accidentally inheriting ambient values from CI or container environments.
 
@@ -70588,7 +70733,6 @@ Each retry attempt is also recorded as a `gen_ai.request.attempt` span event wit
 | `bash_command_class` | For the Bash tool: category of the command's first program from a fixed list, such as `vcs` or `package_manager`. `other` for a program outside the list, `unparsed` when the line can't be parsed. Requires Claude Code v2.1.268 or later | |
 | `bash_argv0` | For the Bash tool: the command's first program when it's on the same fixed list, such as `git` or `npm`. `other` for any program outside the list. Requires Claude Code v2.1.268 or later | |
 | `duration_ms` | Wall-clock duration including permission wait and execution | |
-| `result_tokens` | Approximate token size of the tool result | |
 | `agent_id` | Identifier of the subagent or teammate that ran the tool. Absent on the main session | |
 | `parent_agent_id` | Identifier of the agent that spawned this one. Absent for the main session and for agents spawned directly from it | |
 | `workflow.run_id` | Run identifier of the Workflow tool run that spawned this agent, prefixed `wf_`. Absent for agents not spawned by a workflow | |
@@ -71020,7 +71164,7 @@ Incremented when creating git commits via Claude Code.
 
 #### Cost counter
 
-Incremented after each API request.
+Incremented after API requests. If you use credentials such as an API key, [cloud account](/docs/en/third-party-integrations), or Enterprise `/login` sign-in, the counter includes [Claude Code's own auto mode classifier requests](/docs/en/auto-mode-classifier-billing#find-classifier-requests-in-your-usage-data) on v2.1.326 and later. In that case, your totals can step up after you upgrade.
 
 The `agent.name`, `skill.name`, `plugin.name`, `mcp_server.name`, and `mcp_tool.name` attributes can replace a name with a `"custom"` or `"third-party"` placeholder. If you set `OTEL_LOG_TOOL_DETAILS=1`, they carry the real names instead. Before v2.1.273, the cost and token counters and the `api_request`, `api_error`, and `api_refusal` events carried the redacted values even with `OTEL_LOG_TOOL_DETAILS=1` set.
 
@@ -71042,7 +71186,7 @@ The `agent.name`, `skill.name`, `plugin.name`, `mcp_server.name`, and `mcp_tool.
 
 #### Token counter
 
-Incremented after each API request.
+Incremented for the same requests as the [cost counter](#cost-counter).
 
 **Attributes**:
 
@@ -72267,9 +72411,42 @@ export HTTPS_PROXY=http://username:password@proxy.example.com:8080
 >
 > Avoid hardcoding passwords in scripts. Use environment variables or secure credential storage instead.
 
-> [!TIP]
+For proxies requiring advanced authentication (NTLM, Kerberos, etc.), consider using an [LLM gateway](/docs/en/llm-gateway) service that supports your authentication method.
+
+### Set a proxy or `NO_PROXY` for Claude Desktop local sessions
+
+To set proxy variables for your organization's [local Code tab sessions](/docs/en/desktop#environment-configuration), add them to the `env` block of Claude Code's managed settings [deployed through MDM or as a file](/docs/en/managed-settings#where-each-mechanism-stores-the-policy). Developers need Claude Desktop v1.44121.0 or later.
+
+> [!WARNING]
 >
-> For proxies requiring advanced authentication (NTLM, Kerberos, etc.), consider using an LLM Gateway service that supports your authentication method.
+> If a computer has no Claude Code managed settings yet, also set the [`parentSettingsBehavior`](/docs/en/settings-reference#parentsettingsbehavior) key to `"merge"`, so [the policy that Desktop passes to sessions](/docs/en/managed-settings#let-an-embedding-host-add-policy) still applies.
+>
+> On Windows, if you create a managed settings file, developers also lose WSL sessions until you [allow them](/docs/en/admin-setup#wsl-sessions-in-claude-code-desktop).
+
+By default, Desktop reads its own proxy settings, such as the operating system's or a proxy auto-config (PAC) file. Desktop passes one address to local sessions: the HTTP or HTTPS proxy, if any, for the host that they send model requests to. Claude Code's requests to hosts outside the `NO_PROXY` list go through that proxy.
+
+To change that default, deploy one of these sets of variables:
+
+* **To bypass that proxy for some hosts**: `NO_PROXY` alone
+* **To change the proxy address**: `HTTPS_PROXY`, `HTTP_PROXY`, and `NO_PROXY`
+
+In the `NO_PROXY` variable, list every host that must bypass the proxy, such as the ones that your PAC file sends direct. If you deploy a proxy address, keep `localhost`, `127.0.0.1`, `::1`, and `.local` so that local requests, such as to an MCP server at `http://localhost`, bypass the proxy.
+
+This example changes the proxy address and lets requests to `git.example.com` bypass it:
+
+```json theme={null}
+{
+  "env": {
+    "HTTPS_PROXY": "http://proxy.example.com:8080",
+    "HTTP_PROXY": "http://proxy.example.com:8080",
+    "NO_PROXY": "localhost,127.0.0.1,::1,.local,git.example.com"
+  }
+}
+```
+
+To apply a change, have developers quit and reopen Claude Desktop, then start a new local session.
+
+To confirm that Desktop read your variables, search the `main.log` file in [a zip file of Desktop's logs](/docs/en/desktop-ssh-troubleshooting#get-claude-desktops-logs) for `env from Claude Code managed settings`. That log line lists your variables' names after the word `set`. If you don't find the line, check [Desktop's version](/docs/en/desktop#check-your-version) and that [your policy reached the computer](/docs/en/managed-settings#check-that-a-policy-is-in-force).
 
 ## CA certificate store
 
@@ -72352,22 +72529,23 @@ Wherever you start an Anthropic-hosted [cloud session](/docs/en/claude-code-on-t
 * `NODE_TLS_REJECT_UNAUTHORIZED`
 * `CLAUDE_CODE_OAUTH_SCOPES`
 
-Claude Code notes each ignored key in the session's debug log.
+In [Claude Desktop](/docs/en/desktop), set the [proxy variables](#environment-variables) and the listed `CLAUDE_CODE_CLIENT_*` and `NODE_*` TLS variables in the settings for your session type:
 
-When the [Claude Desktop](/docs/en/desktop) app manages the provider connection, set the [proxy variables](#environment-variables) and the listed `CLAUDE_CODE_CLIENT_*` and `NODE_*` TLS variables in the settings for your session type:
+* **Local, SSH, or WSL Code tab session signed in through claude.ai**: any settings file
+* **Code tab on a [third-party provider](/docs/en/third-party-integrations)**: [managed settings](/docs/en/managed-settings) or `~/.claude/settings.json`, with Claude Code v2.1.217 or later
+* **Cowork on your machine**: [managed settings](/docs/en/managed-settings#where-and-when-a-policy-applies), with Claude Code v2.1.217 or later
 
-* **Code tab on a [third-party provider](/docs/en/third-party-integrations)**: [managed settings](/docs/en/managed-settings) or `~/.claude/settings.json`
-* **Cowork on your machine**: [managed settings](/docs/en/managed-settings#where-and-when-a-policy-applies)
+When the environment that Desktop starts a session with already sets a proxy or TLS variable, Claude Code [can ignore the variable's value in any settings file](/docs/en/settings-reference#how-env-values-interact-with-your-shell). To use your own proxy or certificate value in a local session, [add it to a saved local environment](/docs/en/desktop#set-environment-variables-for-local-sessions).
 
-You need Claude Code v2.1.217 or later to set the variables in managed settings or `~/.claude/settings.json`. When the app manages the connection, Claude Code ignores the proxy and TLS variables in repository settings.
+> [!NOTE]
+>
+> If your organization [deploys a proxy variable](#set-a-proxy-or-no_proxy-for-claude-desktop-local-sessions) that you also add to a saved local environment, local sessions use your organization's value.
+
+When the app manages the provider connection, such as for a third-party provider or Cowork on your machine, Claude Code ignores the proxy and TLS variables in repository settings.
 
 > [!NOTE]
 >
 > Before you deploy managed settings, check [how to keep the restrictions Claude Desktop passes to its sessions](/docs/en/managed-settings#let-an-embedding-host-add-policy).
-
-In a local, SSH, or WSL Code tab session signed in through claude.ai, you can set the same proxy and TLS variables in any settings file. Desktop sets `CLAUDE_CODE_OAUTH_SCOPES` itself in Code tab and Cowork sessions, so you can't set it.
-
-When a Desktop session's launch environment already sets a proxy or TLS variable, Claude Code [can ignore the variable's value in any settings file](/docs/en/settings-reference#how-env-values-interact-with-your-shell). To use your own proxy or certificate value in a local session, [add it to a saved local environment](/docs/en/desktop#set-environment-variables-for-local-sessions).
 
 ## Verify your configuration
 
@@ -73520,9 +73698,9 @@ For a critical-path removal the classifier doesn't decide, the outcome depends o
 | :- | :- |
 | `default`, `acceptEdits` | Asks you to approve it |
 | `plan` | Asks you to approve it. When [the classifier reviews commands during planning](#analyze-before-you-edit-with-plan-mode) and no bypass permissions are available, handles it as in `auto` mode |
-| `auto` | Asks you to approve it in the terminal, with a [time limit](#time-limits-and-denials-in-auto-and-bypasspermissions-modes). Elsewhere, denies it |
+| `auto` | Asks you to approve it in the terminal, with a [time limit](#time-limits-and-denials-in-auto-and-bypasspermissions-modes). Denies it when that permission prompt isn't available, such as outside the terminal, or for an [in-process teammate](/docs/en/agent-teams#choose-a-display-mode) or a subagent started in the background |
 | `dontAsk` | Denies it |
-| `bypassPermissions` | In the terminal, asks you to approve it before a time limit runs out. Elsewhere, see [what happens in each place](#time-limits-and-denials-in-auto-and-bypasspermissions-modes) |
+| `bypassPermissions` | In the terminal, asks you to approve it. See [the time limit and what happens elsewhere](#time-limits-and-denials-in-auto-and-bypasspermissions-modes) |
 
 If an explicit [ask rule](/docs/en/permissions#manage-permissions) matches the command, Claude Code asks you instead, even in `auto` mode and without a time limit. In modes that ask, a [`PermissionRequest` hook](/docs/en/hooks#permissionrequest) can answer the prompt. In `auto` mode with no matching ask rule, Claude Code can ignore the hook's `"allow"`, and you then answer the prompt yourself.
 
@@ -73530,11 +73708,12 @@ To run these removals with no prompt in `bypassPermissions` mode, see [Turn off 
 
 ### Time limits and denials in auto and bypassPermissions modes
 
-In `auto` and `bypassPermissions` modes, the terminal prompt for a critical-path removal shows a two-minute countdown:
+In `auto` and `bypassPermissions` modes, the terminal's permission prompt for a [critical-path](#which-paths-are-critical) removal can show a two-minute countdown:
 
 * If the countdown runs out before you answer, Claude Code denies the command and tells Claude what to do instead, so an unattended session keeps working.
 * Press any key while the prompt is open to stop the countdown and keep the prompt waiting for your answer.
 * After three of these prompts run out unanswered in a session, Claude Code stops showing them and immediately denies the removals it would have prompted for. Sending a new message starts the count over.
+* In `bypassPermissions` mode, a permission prompt from an [in-process teammate](/docs/en/agent-teams#choose-a-display-mode) or a [subagent started in the background](/docs/en/sub-agents#which-subagents-run-in-the-background) has no countdown. For the `auto` mode denial in these cases, see [Critical-path removals in each permission mode](#critical-path-removals-in-each-permission-mode).
 
 The time limit applies in Claude Code v2.1.281 and later, and so does the `auto` mode denial outside the terminal.
 
@@ -76682,15 +76861,7 @@ The explorer shows an example plugin, `my-plugin`, that has these components in 
 
 Each file is the smallest valid example of its format, there to show the shape rather than to be useful: a real skill or agent carries full instructions and often supporting files, and a real hook or monitor does real work. The sections after the explorer use the same files as their examples and link to fuller ones. Select a file or folder to read what it's for, see what goes in it, and find the section that covers it.
 
-What goes in a plugin
-
-This example plugin, `my-plugin`, has the components listed here, each in its default location. Select a file or folder to read what it’s for and see what goes in it.
-
-Plugin directory
-
 my-plugin/
-
-Selected piece
 
 The [manifest](/docs/en/plugins/manifest-reference) is the `plugin.json` file in a plugin's `.claude-plugin/` directory. It contains the plugin's metadata and the `userConfig` values that Claude Code prompts the user for. Claude Code loads a plugin without one. Inside the file, only `name` is required. In this one, `description` is the text users see for the plugin in `/plugin`, and `version` keeps users on that version until you change it:
 
@@ -88420,6 +88591,10 @@ If you remove the `failIfUnavailable` key from the example, Claude Code runs Bas
 
 Keep the `allowedDomains` list to the hosts your developers need, because sandboxed commands can send data to any allowed host. The sandbox network proxy filters by hostname, which can leave room for [domain fronting](/docs/en/agent-sdk/secure-deployment#sandbox-runtime).
 
+### Keep iOS Simulator tools on in the desktop app
+
+The example policy also turns off Claude's tools for the iOS Simulator pane on Claude Desktop v5.1231.0 or later. If your developers need them, set [`allowMobileSimulatorToolsOutsideSandbox`](/docs/en/desktop-ios-simulator#keep-simulator-tools-on-with-a-required-sandbox). Builds and apps that Claude starts with these tools run outside the sandbox.
+
 ### Send sandboxed traffic through a corporate proxy
 
 If your network uses a corporate proxy, set the `HTTPS_PROXY` or `HTTP_PROXY` [environment variable](/docs/en/network-config#proxy-configuration) to an `http://` or `https://` URL. The [sandbox network proxy](/docs/en/sandbox-reference#sandbox-network-proxy) then checks each host against your allowed and denied domains, and sends allowed traffic on through your corporate proxy.
@@ -94145,6 +94320,7 @@ Every key below links to its entry. Scope lists the [files](/docs/en/settings#se
 | [`allowManagedHooksOnly`](#allowmanagedhooksonly) | Run only the [hooks](/docs/en/hooks) your organization deploys | Hooks and automation | Managed |
 | [`allowManagedMcpServersOnly`](#allowmanagedmcpserversonly) | Make the managed [MCP](/docs/en/mcp) allowlist the only one that applies | MCP | Managed |
 | [`allowManagedPermissionRulesOnly`](#allowmanagedpermissionrulesonly) | Make [managed settings](/docs/en/managed-settings) the only settings source of [permission rules](/docs/en/permissions#managed-settings) | Permission settings | Managed |
+| [`allowMobileSimulatorToolsOutsideSandbox`](#allowmobilesimulatortoolsoutsidesandbox) | Let Claude use the [desktop](/docs/en/desktop) iOS Simulator pane where managed settings require the sandbox | Tools | Managed |
 | [`allowNestedModelAccessUnderForceLogin`](#allownestedmodelaccessunderforcelogin) | Allow [`--nested-model-access`](/docs/en/self-hosted-environments-reference#runner-cli-flags) on a self-hosted runner host that restricts login | Authentication and providers | Managed |
 | [`alwaysThinkingEnabled`](#alwaysthinkingenabled) | Turn [extended thinking](/docs/en/model-config#extended-thinking) off for every session | Model and responses | Any file |
 | [`apiKeyHelper`](#apikeyhelper) | Generate the [API credential](/docs/en/authentication#credential-management) with your own command | Authentication and providers | Any file |
@@ -94208,7 +94384,7 @@ Every key below links to its entry. Scope lists the [files](/docs/en/settings#se
 | [`disableDirectMcpSkills`](#disabledirectmcpskills) | Turn [skills from MCP servers](/docs/en/mcp#turn-on-skills-for-an-organization) other than connectors on or off for your organization | MCP | Managed |
 | [`disabledMcpjsonServers`](#disabledmcpjsonservers) | Reject specific servers from a project's [`.mcp.json`](/docs/en/mcp#project-scope) | MCP | Any file |
 | [`disableMobileSimulatorTools`](#disablemobilesimulatortools) | Block Claude's tools in the [desktop](/docs/en/desktop) iOS Simulator pane | Tools | Managed |
-| [`disableRemoteControl`](#disableremotecontrol) | Turn off [Remote Control](/docs/en/remote-control) everywhere it can start | Remote, desktop, and notifications | Any file |
+| [`disableRemoteControl`](#disableremotecontrol) | Turn off [Remote Control](/docs/en/remote-control) | Remote, desktop, and notifications | Any file |
 | [`disableRemotePreviewScripts`](#disableremotepreviewscripts) | Turn off scripts in HTML files that people open in the [desktop](/docs/en/desktop#preview-html-files-in-ssh-and-wsl-sessions) app's SSH and WSL sessions | Remote, desktop, and notifications | Managed |
 | [`disableSideloadFlags`](#disablesideloadflags) | Reject the CLI flags that sideload [plugins](/docs/en/plugins/overview), [subagents](/docs/en/sub-agents), and [MCP servers](/docs/en/mcp) | Enterprise and managed settings | Managed |
 | [`disableSkillShellExecution`](#disableskillshellexecution) | Stop [skills](/docs/en/skills) and custom commands from running inline shell | Plugins and skills | Any file |
@@ -94556,13 +94732,13 @@ This key has no effect when `availableModels` is unset or empty. See [Enforce th
 
 ### `fallbackModel`
 
-Name backup models for Claude Code to try, in order, when your primary model is overloaded or unavailable. Claude Code switches to the next available model in the chain for the rest of the turn and shows a notice. Without a chain, Claude Code retries the same model and then surfaces the server's error, and you retry or switch models yourself.
+Name backup models for Claude Code to try, in order, when your primary model is overloaded or unavailable. Claude Code switches to the next available backup model for the rest of the turn and shows a notice.
 
 A switch means one turn with a cold [prompt cache](/docs/en/prompt-caching#switching-models) on the fallback model; your next message tries the primary model first again.
 
 * **Scope**: [`Any file`](#scopes)
 * **Type**: array of model aliases or IDs; `"default"` expands to the default model
-* **Default**: unset, so a failed request isn't retried on another model
+* **Default**: unset
 * **Per-session overrides**: `--fallback-model` takes precedence over this key for one session
 
 This example tries Sonnet 5 first, then Haiku 5.5, when your primary model fails:
@@ -95565,6 +95741,8 @@ This turns on strict sandbox mode in managed settings:
 ```
 
 Commands you type at the [`!` shell-mode prompt](/docs/en/interactive-mode#shell-mode-with-prefix) run [outside the sandbox](/docs/en/sandbox-reference#what-runs-outside-the-sandbox) in most sessions, whether `allowUnsandboxedCommands` is `true` or `false`.
+
+When you set this key to `false` and `sandbox.enabled` to `true` in managed settings, Claude's iOS Simulator tools are off on Claude Desktop v5.1231.0 or later. To turn them back on, see [Keep simulator tools on with a required sandbox](/docs/en/desktop-ios-simulator#keep-simulator-tools-on-with-a-required-sandbox).
 
 ### `sandbox.filesystem`
 
@@ -99288,6 +99466,8 @@ Turn off [Remote Control](/docs/en/remote-control): Claude Code then refuses `cl
 }
 ```
 
+If you deploy `disableRemoteControl` only to employees' computers, [Desktop SSH sessions](/docs/en/desktop#ssh-sessions) can still connect to Remote Control, because Claude Code runs on the remote machine and reads that machine's settings.
+
 ### `disableRemotePreviewScripts`
 
 Keep scripts from running when people [open an HTML file](/docs/en/desktop#preview-html-files-in-ssh-and-wsl-sessions) in an SSH or WSL session, in the desktop app's Browser pane or [**Files** pane](/docs/en/desktop#open-and-edit-files). With the key set to `true`, the file pane shows the file as code. External browsing in the Browser pane is unaffected.
@@ -99910,7 +100090,23 @@ Set the oldest Claude Code version your organization allows to start. When the r
 
 ## Tools
 
-Turn off specific tools in the [Claude Code desktop app](/docs/en/desktop). The terminal CLI ignores these keys. For the tools themselves, see [Tools available to Claude](/docs/en/tools-reference).
+Control specific tools in the [Claude Code desktop app](/docs/en/desktop). The terminal CLI ignores these keys. For the tools themselves, see [Tools available to Claude](/docs/en/tools-reference).
+
+### `allowMobileSimulatorToolsOutsideSandbox`
+
+Let Claude use its tools for the desktop app's iOS Simulator pane where you require the [sandbox](/docs/en/sandboxing) in managed settings, with `sandbox.enabled` set to `true` and `sandbox.allowUnsandboxedCommands` set to `false`. The desktop app reads this key; the terminal CLI ignores it. Requires Claude Desktop v5.1231.0 or later.
+
+Builds and apps that Claude starts with these tools run outside the sandbox. See [Keep simulator tools on with a required sandbox](/docs/en/desktop-ios-simulator#keep-simulator-tools-on-with-a-required-sandbox) for where to set the key.
+
+* **Scope**: [`Managed`](#scopes)
+* **Type**: Boolean; only the Boolean `true` takes effect, and the string `"true"` is ignored
+* **Default**: unset, so Claude's simulator tools are off where managed settings require the sandbox
+
+```json managed-settings.json theme={null}
+{
+  "allowMobileSimulatorToolsOutsideSandbox": true
+}
+```
 
 ### `browserExternalPageTools`
 
@@ -99959,8 +100155,8 @@ Block Claude's tools for the desktop app's [iOS Simulator pane](/docs/en/desktop
 * **Scope**: [`Managed`](#scopes)
 * **Type**: Boolean; only the JSON Boolean `true` takes effect
   * `true`: the desktop app blocks Claude's tools for the iOS Simulator pane
-  * `false`: Claude's simulator tools follow each person's settings toggle in the desktop app
-* **Default**: unset, so Claude's simulator tools follow each person's settings toggle in the desktop app
+  * `false`: Claude's simulator tools follow each person's settings toggle in the desktop app, unless [another organization setting](/docs/en/desktop-ios-simulator#turn-off-simulator-access) turns them off
+* **Default**: unset, so Claude's simulator tools follow each person's settings toggle unless another organization setting turns them off
 
 ```json managed-settings.json theme={null}
 {
@@ -103389,7 +103585,7 @@ As the loop runs, the SDK yields a stream of messages. Each message carries a ty
 * **`AssistantMessage`:** emitted for each content block in Claude's responses, including the final text-only one. Each carries a single content block, such as text or a tool call, and the messages from one response share a message ID.
 * **`UserMessage`:** emitted after each tool execution with the tool result content sent back to Claude. Also emitted for any user inputs you stream mid-loop.
 * **`StreamEvent`:** only emitted when partial messages are enabled. Contains raw API streaming events (text deltas, tool input chunks). See [Stream responses](/docs/en/agent-sdk/streaming-output).
-* **`ResultMessage`:** marks the end of the agent loop. Contains the final text result, token usage, cost, and session ID. Check the `subtype` field to determine whether the task succeeded or hit a limit. A small number of trailing system events, such as `prompt_suggestion`, can arrive after it, so iterate the stream to completion rather than breaking on the result. See [Handle the result](#handle-the-result).
+* **`ResultMessage`:** marks the end of the agent loop. Contains the final text result, token usage, cost, and session ID. Check the `subtype` and `is_error` fields to determine whether the task succeeded, failed, or hit a limit. A small number of trailing system events, such as `prompt_suggestion`, can arrive after it, so iterate the stream to completion. See [Handle the result](#handle-the-result).
 
 These five types cover the full agent loop lifecycle. Both SDKs also yield observability events such as rate-limit status and task notifications that are not required to drive the loop. See the [Python message types reference](/docs/en/agent-sdk/python#message-types) and [TypeScript message types reference](/docs/en/agent-sdk/typescript#message-types) for the complete lists.
 
@@ -103397,7 +103593,7 @@ These five types cover the full agent loop lifecycle. Both SDKs also yield obser
 
 Which messages you handle depends on what you're building:
 
-* **Final results only:** handle `ResultMessage` to get the output, cost, and whether the task succeeded or hit a limit.
+* **Final results only:** handle `ResultMessage` to get the output, cost, and whether the task succeeded, failed, or hit a limit.
 * **Progress updates:** handle `AssistantMessage` to see what Claude is doing each turn, including which tools it called.
 * **Live streaming:** enable partial messages (`include_partial_messages` in Python, `includePartialMessages` in TypeScript) to get `StreamEvent` messages in real time. See [Stream responses in real-time](/docs/en/agent-sdk/streaming-output).
 
@@ -103424,13 +103620,15 @@ How you check message types depends on the SDK:
 >                     elif isinstance(block, ToolUseBlock):
 >                         print(f"Tool call: {block.name}")
 >             if isinstance(message, ResultMessage):
->                 if message.subtype == "success":
+>                 if message.subtype == "success" and message.is_error:
+>                     print(f"Error: {message.result}")
+>                 elif message.subtype == "success":
 >                     print(message.result)
 >                 else:
 >                     print(f"Stopped: {message.subtype}")
 >     except Exception as error:
 >         # A single-shot query() raises after yielding an error result. If the
->         # failure was an error result, the error subtype branches above have
+>         # failure was an error result, the branches above have
 >         # already run; connection or process failures yield no result message.
 >         print(f"Session ended with an error: {error}")
 >
@@ -103454,7 +103652,9 @@ How you check message types depends on the SDK:
 >       }
 >     }
 >     if (message.type === "result") {
->       if (message.subtype === "success") {
+>       if (message.subtype === "success" && message.is_error) {
+>         console.log(`Error: ${message.result}`);
+>       } else if (message.subtype === "success") {
 >         console.log(message.result);
 >       } else {
 >         console.log(`Stopped: ${message.subtype}`);
@@ -103463,7 +103663,7 @@ How you check message types depends on the SDK:
 >   }
 > } catch (error) {
 >   // A single-shot query() throws after yielding an error result. If the
->   // failure was an error result, the error subtype branches above have
+>   // failure was an error result, the branches above have
 >   // already run; connection or process failures yield no result message.
 >   console.log(`Session ended with an error: ${error}`);
 > }
@@ -103645,13 +103845,13 @@ When the loop ends, the `ResultMessage` tells you what happened and gives you th
 
 | Result subtype | What happened | `result` field available? |
 | :- | :- | :-: |
-| `success` | Claude finished the task normally | Yes |
+| `success` | The loop ended. Check `is_error` and `stop_reason` to see whether Claude finished the task | Yes |
 | `error_max_turns` | Hit the `maxTurns` limit before finishing | No |
 | `error_max_budget_usd` | Hit the `maxBudgetUsd` limit before finishing | No |
 | `error_during_execution` | An error interrupted the loop (for example, a cancelled request) | No |
 | `error_max_structured_output_retries` | No valid structured output was produced within the configured retry limit: every attempt failed validation, or a model fallback retracted the completed output with no successful retry | No |
 
-The `result` field holds the final text output and is only present on the `success` variant, so always check the subtype before reading it.
+The `result` field contains the final text output and is only present on the `success` variant. Check the `subtype` and `is_error` fields before you read it. When the loop ends on a failed API request such as a failed sign-in or a rate limit, `is_error` is `true` and the subtype is still `success`. The `result` field then contains the error text, which can be empty.
 
 All result subtypes carry `total_cost_usd`, `usage`, `num_turns`, and `session_id` so you can track cost and resume even after errors. Guard for these cases:
 
@@ -103725,7 +103925,9 @@ async def run_agent():
             if isinstance(message, ResultMessage):
                 session_id = message.session_id  # Save for potential resumption
 
-                if message.subtype == "success":
+                if message.subtype == "success" and message.is_error:
+                    print(f"Error: {message.result}")
+                elif message.subtype == "success":
                     print(f"Done: {message.result}")
                 elif message.subtype == "error_max_turns":
                     # Agent ran out of turns. Resume with a higher limit.
@@ -103738,7 +103940,7 @@ async def run_agent():
                     print(f"Cost: ${message.total_cost_usd:.4f}")
     except Exception as error:
         # A single-shot query() raises after yielding an error result. If the
-        # failure was an error result, the error subtype branches above have
+        # failure was an error result, the branches above have
         # already run; connection or process failures yield no result message.
         print(f"Session ended with an error: {error}")
 
@@ -103768,7 +103970,9 @@ try {
 
     // Handle the final result
     if (message.type === "result") {
-      if (message.subtype === "success") {
+      if (message.subtype === "success" && message.is_error) {
+        console.log(`Error: ${message.result}`);
+      } else if (message.subtype === "success") {
         console.log(`Done: ${message.result}`);
       } else if (message.subtype === "error_max_turns") {
         // Agent ran out of turns. Resume with a higher limit.
@@ -103783,7 +103987,7 @@ try {
   }
 } catch (error) {
   // A single-shot query() throws after yielding an error result. If the
-  // failure was an error result, the error subtype branches above have
+  // failure was an error result, the branches above have
   // already run; connection or process failures yield no result message.
   console.log(`Session ended with an error: ${error}`);
 }
@@ -113690,9 +113894,17 @@ Grep returns this dict shape in each output mode. Which optional keys are presen
 
 ```python theme={null}
 {
-    "task": {"id": str, "subject": str},  # Created task with assigned ID
+    "task": {  # Created task with assigned ID
+        "id": str,
+        "subject": str,
+        "description": str | None,  # Optional; the description Claude Code saved
+    },
 }
 ```
+
+To display a new task's description, read the `task.description` key, and fall back to the streamed [`tool_use` input](/docs/en/agent-sdk/todo-tracking#monitor-todo-changes) when the key is absent.
+
+The `task.description` key requires Python Agent SDK 0.2.177 or later. If you set the `cli_path` option, use Claude Code v2.1.317 or later.
 
 ### TaskUpdate
 
@@ -118383,7 +118595,7 @@ class TaskTracker {
     if (block.is_error) return;
     // The result's user message carries the tool's structured output as
     // tool_use_result; for TaskCreate that's TaskCreateOutput,
-    // { task: { id, subject } }.
+    // { task: { id, subject, description? } }.
     const out = result as { task?: { id: string } };
     if (!out?.task?.id) return;
     this.tasks.set(out.task.id, { ...create, status: "pending" });
@@ -118497,7 +118709,8 @@ class TaskTracker:
         if create is None or block.is_error:
             return
         # The result's user message carries the tool's structured output as
-        # tool_use_result; for TaskCreate that's {"task": {"id": ..., "subject": ...}}.
+        # tool_use_result; for TaskCreate that's
+        # {"task": {"id": ..., "subject": ..., "description": ...}}.
         task = (tool_use_result or {}).get("task") or {}
         if not task.get("id"):
             return
@@ -120717,7 +120930,7 @@ The `message` field is a [`BetaMessage`](https://platform.claude.com/docs/en/api
 * `'model_not_found'`: the selected model doesn't exist or isn't available to your account or deployment
 * `'overloaded'`: appears on [`api_retry` events](/docs/en/headless#handle-api-retries) when the API returns a 529 because the server is at capacity. When an HTTP 529 ends the turn, the assistant message carries `'server_error'`. A 429 against your quota is `'rate_limit'`
 * `'account_on_hold'`: [your account is on hold](/docs/en/errors#your-account-is-on-hold)
-* `'cloud_credential_error'`: Claude Code couldn't obtain usable AWS or Google Cloud credentials on the machine it runs on, so no request reached the cloud provider. The usual cause is a cloud sign-in that expired or was never completed on that machine, though a briefly unreachable credential service reports the same value. See [Could not load AWS or Google Cloud credentials](/docs/en/errors#could-not-load-aws-or-google-cloud-credentials). Requires TypeScript Agent SDK v0.3.267 or later, which bundles Claude Code v2.1.267
+* `'cloud_credential_error'`: Claude Code couldn't obtain usable AWS, Google Cloud, or Azure credentials on the machine it runs on. See the fixes for [AWS or Google Cloud credentials](/docs/en/errors#could-not-load-aws-or-google-cloud-credentials) and [Azure credentials](/docs/en/troubleshoot-install#bedrock-agent-platform-or-foundry-credentials-not-loading). Requires TypeScript Agent SDK v0.3.267 or later, which bundles Claude Code v2.1.267. For Azure, the value requires Claude Code v2.1.317 or later
 
 `aborted` is `true` when an interrupt or abort truncated the assistant message before the stream completed: the message has no `stop_reason` and the content may end mid-word. The field is absent on normally completed messages. It requires Agent SDK v0.3.214 or later.
 
@@ -120916,6 +121129,7 @@ type SDKResultMessage =
 
 Several fields on the result carry diagnostic detail beyond `subtype`:
 
+* `is_error`: `true` on a `success` result when the turn ended in an error such as a failed API request. See [Handle the result](/docs/en/agent-sdk/agent-loop#handle-the-result).
 * `api_error_status`: the HTTP status code of the API error that terminated the conversation. Absent or `null` when the turn ended without an API error.
 * `ttft_ms`: time to first token in milliseconds, measured when the first complete assistant message arrives. Present on the success arm only.
 * `ttft_stream_ms`: time in milliseconds until the first `message_start` stream event, when the response stream opens. Lower than `ttft_ms`; the gap between the two is time spent streaming the first message. Present on the success arm only.
@@ -123707,11 +123921,12 @@ type TaskCreateOutput = {
   task: {
     id: string;
     subject: string;
+    description?: string;
   };
 };
 ```
 
-Returns the created task with its assigned ID.
+Returns the created task with its assigned ID and, on Claude Code v2.1.317 or later, the description Claude Code saved. To display a new task's description, read the `task.description` field, and fall back to the streamed [`tool_use` input](/docs/en/agent-sdk/todo-tracking#monitor-todo-changes) when the field is absent.
 
 ### TaskUpdate
 
@@ -127883,13 +128098,16 @@ The agent proxy attaches a secret to a request when the request's host matches o
 
 With the [unified HIPAA configuration](#network-access-with-the-unified-hipaa-configuration) applied, an Owner has to allow the host first.
 
+> [!NOTE]
+>
+> To send a secret with a setup script's request, [put `with-network-secrets` before the command](#use-an-api-key-in-a-setup-script).
+
 #### Requests that never get the secret
 
 The agent proxy never attaches a secret you add to these requests:
 
 * **GitHub**: the [GitHub proxy](#github-proxy) authenticates requests to GitHub instead, so you don't need a network secret for it
 * **The Anthropic API and public package registries**: `api.anthropic.com`, `registry.npmjs.org`, `jsr.io`, `npm.jsr.io`, `pypi.org`, `files.pythonhosted.org`, `index.crates.io`, and `proxy.golang.org`. If your program calls the Claude API with a Console API key, see [Fix blocked Claude API calls](#call-the-claude-api)
-* **Setup script requests**: Claude Code connects to the agent proxy when it launches, after the [setup script](#setup-scripts) has run
 * **Claude Code's telemetry export**: Claude Code sends its [telemetry export](/docs/en/monitoring-usage#telemetry-from-cloud-sessions-and-claude-tag) itself rather than through a command it runs, and that request doesn't go through the agent proxy
 
 ### Select an environment from the CLI
@@ -128089,7 +128307,7 @@ If your program has to run in the session, see [Allow API keys from other organi
 
 #### Allow API keys from other organizations
 
-If your program must run in cloud sessions, you can turn on the **Allow API keys and sign-ins from other organizations** setting for the claude.ai organization that runs your sessions. The setting isn't available to every organization or product.
+If your program must run in cloud sessions, you can turn on the **Allow API keys and sign-ins from any organization** setting for the claude.ai organization that runs your sessions. The setting isn't available to every organization or product.
 
 If your program creates or changes Managed Agents resources, skip this setting and run the program outside the session. Many of those requests fail even with the setting on, such as requests that send session events or run a deployment.
 
@@ -128268,7 +128486,7 @@ If your images are large or slow to pull, add `docker compose pull` or `docker c
 
 #### Add packages
 
-To add packages that aren't pre-installed, use a [setup script](#setup-scripts). The [environment cache](#environment-caching) keeps what the script installs, so packages you install there are available at the start of every session without reinstalling each time. You can also ask Claude to install packages mid-session, but those installs don't carry over to other sessions.
+To add packages that aren't pre-installed, use a [setup script](#setup-scripts). The [environment cache](#environment-caching) keeps what the script installs. You can also ask Claude to install packages mid-session, but those installs don't carry over to other sessions.
 
 ### Resource limits
 
@@ -128316,12 +128534,37 @@ A setup script has four constraints to write around:
 
 * **Exit zero**: if the script exits non-zero, the session [fails to start](/docs/en/web-quickstart#setup-script-failed) or starts without whatever the script failed to install. Append `|| true` to non-critical commands so an intermittent install failure doesn't fail the script.
 * **Finish within five minutes**: keep the script's total runtime under roughly five minutes so the [environment cache](#environment-caching) can build. When setup takes longer than that, the environment isn't cached. Run independent installs in parallel with `&` and `wait`, and move any single download that won't fit into a [SessionStart hook](#setup-scripts-vs-sessionstart-hooks) that launches it in the background. If new sessions stall or fail during setup, see [New sessions hang or time out during setup](/docs/en/web-quickstart#new-sessions-hang-or-time-out-during-setup).
-* **Network access for installs**: package installs need to reach registries. The default **Limited** level with **Allow package managers** checked covers [common package registries](#default-allowed-domains) including npm, PyPI, RubyGems, and crates.io. With **None** network access, installs fail.
-* **The environment's variables aren't set yet**: the script runs before the session sets the environment's [environment variables](#set-environment-variables). Set any value the script needs in the script itself.
+* **Network access for installs**: package installs need to reach registries. The default **Limited** level with **Allow package managers** checked covers [common package registries](#default-allowed-domains) including npm, PyPI, RubyGems, and crates.io. With **None** network access, registry installs that don't [use a network secret](#use-an-api-key-in-a-setup-script) fail.
+* **The environment's variables aren't set yet**: the script runs before the session sets the environment's [environment variables](#set-environment-variables). Set any value the script needs in the script itself. For an API key or token, first check whether you can [use a network secret](#use-an-api-key-in-a-setup-script).
+
+### Use an API key in a setup script
+
+If a setup script command needs an API key or token, [add a network secret](#add-network-secrets) for the host it calls and put `with-network-secrets` before the command. If the command honors `HTTPS_PROXY`, as `npm` and `curl` do, its HTTPS requests to that host get the secret. Some hosts, such as `registry.npmjs.org`, [don't get a secret](#requests-that-never-get-the-credential).
+
+> [!WARNING]
+>
+> The command and the programs it starts, such as a package's install scripts, can make requests with any of the environment's network secrets and with the session's [GitHub access](#github-proxy).
+
+This script installs a tool from a company's own registry, using the secret saved for `npm.example.com`. Some sessions start without `with-network-secrets`, so the script checks for it first:
+
+```bash theme={null}
+#!/bin/bash
+if command -v with-network-secrets; then
+  with-network-secrets npm install -g @example/cli --registry https://npm.example.com
+fi
+```
+
+If the script skipped the install, ask Claude to try the install command in the session, without `with-network-secrets`.
+
+When your script contains `with-network-secrets`, new sessions can start more slowly, because they can [run the script again](#environment-caching).
 
 ### Environment caching
 
 The setup script runs the first time you start a session in an environment. When setup completes within [roughly five minutes](#script-requirements), Anthropic snapshots the filesystem and reuses that snapshot as the starting point for later sessions. New sessions start with your dependencies, tools, and Docker images already on disk, and skip the setup script step. This keeps startup fast even when the script installs large toolchains or pulls container images. If setup takes longer than roughly five minutes, the environment isn't cached.
+
+> [!NOTE]
+>
+> If your script contains [`with-network-secrets`](#use-an-api-key-in-a-setup-script), the script can run again in each new session.
 
 The cache is a filesystem snapshot, so it keeps what the setup script writes to disk and loses anything that was only running. Packages you install, Docker images you pull, and files you write all carry over. A database the script started, a `docker compose up` stack, or any other background process doesn't; start those per session by asking Claude or with a [SessionStart hook](#setup-scripts-vs-sessionstart-hooks).
 
@@ -129592,7 +129835,7 @@ Numeric variables such as timeouts, token budgets, and retry counts accept scien
 | `CLAUDE_CODE_DISABLE_LEGACY_MODEL_REMAP` | Set to `1` to prevent automatic remapping of Opus 4 and Opus 4.1 to the current Opus version on the Anthropic API. The remap doesn't run on Amazon Bedrock, Google Cloud's Agent Platform, or Microsoft Foundry |
 | `CLAUDE_CODE_DISABLE_LOOPED_CROSS_CERT_DROP` | Set to `1` to stop Claude Code from dropping [system store](/docs/en/network-config#ca-certificate-store) cross-certificates that certify each other in a loop, for a server whose private CA needs one of them. Requires Claude Code v2.1.316 or later |
 | `CLAUDE_CODE_DISABLE_MCP_TASK_BACKGROUND` | Set to `1` so that Claude waits for the result of an [MCP task](/docs/en/mcp#make-claude-wait-for-the-result-of-an-mcp-task) in an interactive terminal session. While [automatic backgrounding](/docs/en/mcp#automatic-backgrounding-of-long-tool-calls) is on, it still moves the call to the background after two minutes by default. Requires Claude Code v2.1.304 or later |
-| `CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK` | Set to `1` to stop Claude Code on [Amazon Bedrock](/docs/en/amazon-bedrock#when-a-model-is-disabled-mid-session) and [Google Cloud's Agent Platform](/docs/en/google-vertex-ai#when-a-model-is-disabled-mid-session) from switching to an older model when your account loses access to a session's model mid-session; the refused request fails at once instead. A [fallback model chain](/docs/en/model-config#fallback-model-chains) you configure still switches on that refusal, and the [startup model checks](/docs/en/amazon-bedrock#startup-model-checks) still fall back at launch. Requires Claude Code v2.1.285 or later |
+| `CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK` | Set to `1` to stop Claude Code from switching to a model that it picks when your provider [refuses the session's model](/docs/en/model-config#when-a-model-is-not-available-to-your-account). Claude Code still falls back during the [startup model checks](/docs/en/amazon-bedrock#startup-model-checks) on Amazon Bedrock and Google Cloud's Agent Platform. Requires Claude Code v2.1.285 or later |
 | `CLAUDE_CODE_DISABLE_MOUNTED_DRIVE_RM_PROMPT` | Set to `1` to turn off the [mounted drive prompt](/docs/en/permission-modes#the-mounted-drive-prompt) for paths such as `/Volumes/USB`. [Set it in the environment that launches Claude Code](#set-variables-in-your-shell), because Claude Code [ignores it in a settings `env` block](/docs/en/settings-reference#variables-claude-code-ignores-in-env). Requires Claude Code v2.1.304 or later |
 | `CLAUDE_CODE_DISABLE_MOUSE` | Set to `1` to disable mouse tracking in [fullscreen rendering](/docs/en/fullscreen). Keyboard scrolling with `PgUp` and `PgDn` still works. Use this to keep your terminal's native copy-on-select behavior |
 | `CLAUDE_CODE_DISABLE_MOUSE_CLICKS` | Set to `1` to disable click, drag, and hover handling in [fullscreen rendering](/docs/en/fullscreen) while keeping mouse-wheel scrolling. Use this when you want wheel scroll to work inside Claude Code but don't want clicks to position the cursor, expand tool output, or open links. `CLAUDE_CODE_DISABLE_MOUSE` takes precedence when both are set. Requires Claude Code v2.1.195 or later |
@@ -129697,7 +129940,7 @@ Numeric variables such as timeouts, token budgets, and retry counts accept scien
 | `CLAUDE_CODE_NO_FLICKER` | Set to `1` to enable [fullscreen rendering](/docs/en/fullscreen), a research preview that reduces flicker and keeps memory flat in long conversations. Overrides the [`tui`](/docs/en/settings-reference#tui) setting; you can also switch with `/tui fullscreen` |
 | `CLAUDE_CODE_OAUTH_REFRESH_TOKEN` | OAuth refresh token for claude.ai authentication. When set, `claude auth login` exchanges this token directly instead of opening a browser. Requires `CLAUDE_CODE_OAUTH_SCOPES`. A refresh token works once, because the exchange replaces it. Ignored in [project and local settings](/docs/en/settings-reference#variables-claude-code-ignores-in-env) |
 | `CLAUDE_CODE_OAUTH_SCOPES` | Space-separated OAuth scopes the refresh token was issued with, such as `"user:profile user:inference user:sessions:claude_code"`. Required when `CLAUDE_CODE_OAUTH_REFRESH_TOKEN` is set. Ignored in [project and local settings](/docs/en/settings-reference#variables-claude-code-ignores-in-env) |
-| `CLAUDE_CODE_OAUTH_TOKEN` | OAuth access token for claude.ai authentication. Alternative to `/login` for SDK and automated environments. Ignored in [project and local settings](/docs/en/settings-reference#variables-claude-code-ignores-in-env). Takes precedence over keychain-stored credentials. Generate one with [`claude setup-token`](/docs/en/authentication#generate-a-long-lived-token). Unless you run [`/login`](/docs/en/authentication#authentication-precedence), Claude Code uses the token you set for the whole session. To replace an expired token, generate a new one and restart |
+| `CLAUDE_CODE_OAUTH_TOKEN` | OAuth access token for claude.ai authentication. Alternative to `/login` for SDK and automated environments. Ignored in [project and local settings](/docs/en/settings-reference#variables-claude-code-ignores-in-env). Takes precedence over keychain-stored credentials. Generate one with [`claude setup-token`](/docs/en/authentication#generate-a-long-lived-token). Unless you run [`/login`](/docs/en/authentication#authentication-precedence), Claude Code uses the token you set for the whole session. To replace an expired token, generate a new one and restart. To run `claude -p` from a subprocess, see [What the subprocess environment scrub removes](#what-the-subprocess-environment-scrub-removes) |
 | `CLAUDE_CODE_OPUS_4_6_FAST_MODE_OVERRIDE` | Removed in v2.1.160 and now a no-op. Previously pinned [fast mode](/docs/en/fast-mode) to Claude Opus 4.6 instead of the current default. Opus 4.6 no longer supports fast mode |
 | `CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH` | Maximum length of content-bearing OpenTelemetry attributes (model responses, tool content, system prompts, raw API bodies), truncation marker included, in UTF-16 code units (default: 61440, i.e. 60 KB). Raise it only if your telemetry backend accepts attribute values larger than 64 KB, or lower it to cut telemetry volume. Requires Claude Code v2.1.214 or later. See [Monitoring](/docs/en/monitoring-usage) |
 | `CLAUDE_CODE_OTEL_DIAG_STDERR` | Set to `1` to write OpenTelemetry exporter diagnostic errors, such as a Prometheus port collision, to stderr in a `-p` or Agent SDK session. By default these errors only appear with `--debug`. Requires Claude Code v2.1.179 or later. See [Monitoring](/docs/en/monitoring-usage) |
@@ -129720,7 +129963,7 @@ Numeric variables such as timeouts, token budgets, and retry counts accept scien
 | `CLAUDE_CODE_PROCESS_WRAPPER` | Launch the processes Claude Code starts from its own binary, such as the background service that hosts [agent view](/docs/en/agent-view) sessions, through a corporate launcher given as an argv prefix like `/opt/corp/launcher`. Set it in the `env` block of user or [managed settings](/docs/en/managed-settings), not as a shell export, so the detached background service inherits it; project and local settings can't set it. Equivalent to the [`processWrapper` setting](/docs/en/settings-reference#processwrapper), which requires Claude Code v2.1.210 or later; this variable takes precedence when both are set. The VS Code extension configures its own launcher separately through its `claudeProcessWrapper` setting. Ignored on Windows. See [Run Claude Code behind a corporate launcher](/docs/en/corporate-launcher) for the value format, what the launcher covers, and the contract the launcher must satisfy. Requires Claude Code v2.1.208 or later |
 | `CLAUDE_CODE_PROJECT_DIR_NAME` | Set together with `CLAUDE_CONFIG_DIR` to choose the `projects/` directory name Claude Code stores that session's transcripts and auto memory under, in place of one derived from the working directory path. For example, starting Claude Code with `CLAUDE_CONFIG_DIR=/srv/tenant-a CLAUDE_CODE_PROJECT_DIR_NAME=work claude` stores them under `/srv/tenant-a/projects/work/`. Claude Code ignores this variable when `CLAUDE_CONFIG_DIR` is unset, and reads it only from the environment you start `claude` from, never from a [settings file `env` block](#in-settings-files). See [Name the project directory yourself](/docs/en/sessions#name-the-project-directory-yourself). Requires Claude Code v2.1.234 or later |
 | `CLAUDE_CODE_PROMPT_CACHE_TTL` | Set `5m` or `1h`, the only values Claude Code accepts, to choose the [prompt cache TTL](/docs/en/prompt-caching#cache-lifetime) for the main conversation: your interactive, `-p`, and SDK turns, plus the helpers that run inline with them. Takes precedence over the `promptCacheTtl` setting and over `ENABLE_PROMPT_CACHING_1H`, and `FORCE_PROMPT_CACHING_5M` overrides it. The API bills 1-hour cache writes at a higher rate. Requires Claude Code v2.1.242 or later |
-| `CLAUDE_CODE_PROPAGATE_TRACEPARENT` | Set to `1` to propagate W3C trace context when `ANTHROPIC_BASE_URL` points at a custom proxy. Propagation covers the `traceparent` header on model and HTTP MCP requests and the `TRACEPARENT` environment variable for Bash, PowerShell, and hook subprocesses. By default, propagation is enabled only when connected directly to the Anthropic API. Added in v2.1.152. See [Traces (beta)](/docs/en/monitoring-usage#traces-beta) |
+| `CLAUDE_CODE_PROPAGATE_TRACEPARENT` | Set to `1` to propagate W3C trace context when `ANTHROPIC_BASE_URL` points at a custom proxy. While tracing is active, Claude Code then adds the `traceparent` header to model requests from your conversation and subagents and to `http` and `sse` MCP requests. Under the same conditions, it sets the `TRACEPARENT` environment variable for some local commands, such as Bash, PowerShell, and hook commands. See [Traces (beta)](/docs/en/monitoring-usage#traces-beta) |
 | `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` | Set by host platforms that embed Claude Code and manage model provider routing on its behalf. When set, Claude Code ignores provider-selection, endpoint, and authentication variables such as `CLAUDE_CODE_USE_BEDROCK`, `ANTHROPIC_BASE_URL`, and `ANTHROPIC_API_KEY` in settings files, so user settings can't override the host's routing. Claude Code also ignores model-selection keys such as `model`, `fallbackModel`, and `modelOverrides` in [managed settings](/docs/en/managed-settings), whichever managed source delivers them, so the host's model configuration takes precedence over an out-of-date managed model pin. Claude Code also ignores model-selection variables such as `ANTHROPIC_MODEL` and the `ANTHROPIC_DEFAULT_*_MODEL` family in a managed `env` block; an [`availableModels`](/docs/en/model-config#restrict-model-selection) allowlist in managed settings still applies unless the host supplies its own. Claude Code also skips the automatic telemetry opt-out it otherwise applies on third-party providers such as Amazon Bedrock, Claude Platform on AWS, Google Cloud's Agent Platform, and Microsoft Foundry, so telemetry follows the standard `DISABLE_TELEMETRY` opt-out. See [Default behaviors by API provider](/docs/en/data-usage#default-behaviors-by-api-provider) |
 | `CLAUDE_CODE_PROXY_RESOLVES_HOSTS` | Set to `1` to allow the proxy to perform DNS resolution instead of the caller. Opt-in for environments where the proxy should handle hostname resolution. When `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST` is set, set this in the environment of the process that starts Claude Code |
 | `CLAUDE_CODE_REMOTE` | Set automatically to `true` when Claude Code is running as a [cloud session](/docs/en/claude-code-on-the-web). Read this from a hook or setup script to detect whether you are in a cloud session |
@@ -129926,9 +130169,9 @@ The table shows what the scrub does to example variables:
 | `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>` | Leaves it in place, whatever it holds |
 | A secret whose variable name and value don't look like a credential | Leaves it in place |
 
-Because the scrub leaves `GITHUB_TOKEN` in place, give a GitHub Actions job the narrowest `permissions` it needs. To remove a GitHub token from the environment sandboxed Bash commands start with, add a `deny` entry under [`sandbox.credentials`](/docs/en/sandbox-setup#protect-credentials).
+Leave the scrub unset if a subprocess needs one of the removed variables. Because the scrub leaves `GITHUB_TOKEN` in place, give a GitHub Actions job the narrowest `permissions` it needs. To remove a GitHub token from the environment that sandboxed Bash commands start with, add a `deny` entry under [`sandbox.credentials`](/docs/en/sandbox-setup#protect-credentials).
 
-Leave the scrub unset if a subprocess needs one of the removed variables.
+A `claude -p` run inside a hook or Bash command doesn't inherit `CLAUDE_CODE_OAUTH_TOKEN`, even with the scrub off. If the run fails with `Not logged in`, set a credential such as `ANTHROPIC_API_KEY` in that hook or command.
 
 On Linux, the scrub also runs Bash subprocesses in an isolated PID namespace so they can't read host process environments through `/proc`. As a side effect, `ps`, `pgrep`, and `kill` can't see or signal host processes.
 
@@ -131402,7 +131645,7 @@ Each event type matches on a different field:
 | `ElicitationResult` | MCP server name | same values as `Elicitation` |
 | `UserPromptSubmit`, `PostToolBatch`, `Stop`, `TeammateIdle`, `TaskCreated`, `TaskCompleted`, `WorktreeCreate`, `WorktreeRemove`, `MessageDisplay` | no matcher support | always fires on every occurrence |
 
-Matching `StopFailure` on `cloud_credential_error` requires Claude Code v2.1.267 or later, the first version that reports credential-load failures under that value rather than `server_error` or `unknown`.
+To run a `StopFailure` hook when cloud credentials fail to load, match the error type `cloud_credential_error`. That error type requires Claude Code v2.1.267 or later, or v2.1.317 or later for Azure credentials.
 
 For most events, Claude Code evaluates the matcher against a field from the [JSON input](#hook-input-and-output) it sends to your hook on stdin. On tool events, that field is `tool_name`. For `PreModelSwitch` and `PostModelSwitch`, Claude Code evaluates the matcher against the canonical name it derives from the `to_model` field, as described under [PreModelSwitch](#premodelswitch). Each [hook event](#hook-events) section lists the matcher values and the input schema for that event.
 
@@ -131860,10 +132103,6 @@ Hook events receive these fields as JSON, in addition to event-specific fields d
 
 [`SessionStart`](#sessionstart-input) hooks can also receive a `model` field. [`PreModelSwitch`](#premodelswitch) and [`PostModelSwitch`](#postmodelswitch) hooks receive `from_model` and `to_model` instead, so use a PostModelSwitch hook to follow the model as it changes during a session.
 
-There is no `$CLAUDE_MODEL` environment variable. The hook can read `$ANTHROPIC_MODEL` if you set it in your shell, but that value doesn't change when you switch models with `/model` during a session.
-
-A hook process inherits the parent environment, apart from the `OTEL_*` exporter variables that Claude Code [removes from every subprocess it spawns](/docs/en/monitoring-usage#administrator-configuration) and, when [`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`](/docs/en/env-vars#variables) is set to `1`, the variables it strips. In a session that [gets the HIPAA configuration](/docs/en/hipaa-setup#check-how-developers-sign-in-and-connect), Claude Code also [removes Anthropic credentials](/docs/en/hipaa-setup#anthropic-credentials-in-commands-hooks-and-mcp-servers) from the hook's environment.
-
 For example, a `PreToolUse` hook for a Bash command receives this on stdin:
 
 ```json theme={null}
@@ -131887,6 +132126,16 @@ For example, a `PreToolUse` hook for a Bash command receives this on stdin:
 ```
 
 The `tool_name`, `tool_input`, and `tool_use_id` fields are event-specific. Each [hook event](#hook-events) section documents the additional fields for that event.
+
+#### Environment variables a hook inherits
+
+A hook process inherits the parent environment. Claude Code removes variables from it, including these:
+
+* The [`OTEL_*` exporter variables](/docs/en/monitoring-usage#administrator-configuration)
+* [`CLAUDE_CODE_OAUTH_TOKEN`](/docs/en/env-vars#what-the-subprocess-environment-scrub-removes), which hooks from some official Anthropic plugins can get as `ANTHROPIC_AUTH_TOKEN`
+* For most hooks, the [variables that the environment scrub removes](/docs/en/env-vars#what-the-subprocess-environment-scrub-removes) when you set `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` to `1`
+
+In a session that [gets the HIPAA configuration](/docs/en/hipaa-setup#check-how-developers-sign-in-and-connect), Claude Code also [removes Anthropic credentials](/docs/en/hipaa-setup#anthropic-credentials-in-commands-hooks-and-mcp-servers) from the hook's environment.
 
 ### Exit code output
 
@@ -137650,7 +137899,7 @@ When Claude Code changes models on your behalf, it avoids excluded models in mos
 
 * **[Fallback model chains](#fallback-model-chains)**: entries outside the allowlist are dropped
 * **Plan-mode upgrades**: on the Anthropic API and Claude Platform on AWS, an upgrade such as [`opusplan`](#opusplan-model-setting) to an excluded model uses the newest permitted version of the upgrade family. On providers with provider-specific model IDs, and when no version is permitted, the upgrade is skipped and planning continues on the session's model
-* **[Automatic model fallback](#automatic-model-fallback)**: a fallback whose target is excluded does not run, so the flagged request ends with a refusal instead
+* **[Automatic model fallback](#automatic-model-fallback)**: your session switches only to an allowed model or your [Default model](#default-model-behavior)
 * **[Auto mode classifier](/docs/en/permission-modes#eliminate-prompts-with-auto-mode)**: when the allowlist excludes the [default classifier model](/docs/en/permission-modes#default-classifier-model), classifier requests that would use that model run on the session model, or an Opus model in [Fable](#work-with-fable) sessions. On providers other than the Anthropic API, that Opus fallback runs on the model you set in `ANTHROPIC_DEFAULT_OPUS_MODEL` or otherwise on Opus 5, without consulting the allowlist. Requires Claude Code v2.1.210 or later
 * **[Fast mode](/docs/en/fast-mode)**: enabling fast mode is refused when the model the session would run on afterward is outside the allowlist
 * **Availability fallback on [Amazon Bedrock](/docs/en/amazon-bedrock#when-your-organization-enforces-a-model-allowlist), [Google Cloud's Agent Platform](/docs/en/google-vertex-ai#when-your-organization-enforces-a-model-allowlist), and Microsoft Foundry**: Claude Code can choose a replacement model outside a [prefix-matched](/docs/en/settings-reference#availablemodelsmatch) allowlist. To keep the replacement on the allowlist, also set [`enforceAvailableModels`](#enforce-the-allowlist-for-the-default-model) in managed settings.
@@ -137896,7 +138145,9 @@ For a hybrid approach where Claude decides mid-task when to consult a second mod
 
 ### Fallback model chains
 
-When the primary model is overloaded, unavailable, or returns another non-retryable server error, Claude Code can switch to a fallback model instead of failing the request. Authentication, billing, rate-limit, request-size, and transport errors, and a [denial by your organization's policy check](/docs/en/errors#automatic-retries), never trigger a switch; those follow their normal retry and error handling. It does switch when [Amazon Bedrock](/docs/en/amazon-bedrock#when-a-model-is-disabled-mid-session) or [Google Cloud's Agent Platform](/docs/en/google-vertex-ai#when-a-model-is-disabled-mid-session) refuses a model your account can't invoke, which Claude Code treats as the model being unavailable rather than as an authentication error.
+When the primary model is overloaded, unavailable, or returns another non-retryable server error, Claude Code can switch to a fallback model instead of failing the request. Claude Code can also switch when [a model isn't available to your account](#when-a-model-is-not-available-to-your-account).
+
+Authentication, rate-limit, request-size, and transport errors, and a [denial by your organization's policy check](/docs/en/errors#automatic-retries), don't trigger a switch. If an [LLM gateway](/docs/en/llm-gateway) returns a `400` or `402` error in its own words, Claude Code can still switch models.
 
 Configure one or more fallback models and Claude Code tries them in order, showing a notice when it switches. The switch lasts for the current turn only, so your next message tries the primary model first again. Claude Code caps chains at three models after duplicate removal and ignores extra entries.
 
@@ -137928,9 +138179,15 @@ When a request fails over, Claude Code tries each entry in order until one accep
 
 Claude Code also applies the chain to [subagents](/docs/en/sub-agents). When a subagent's request fails over, Claude Code tries your configured fallback models in order, and the subagent continues on the model that accepts the request. Your session's model is unchanged.
 
+#### When a model is not available to your account
+
+If you see `Switched to <fallback> because <model> is not available`, Claude Code retried your request on another model. Claude Code can switch without a [fallback model chain](#fallback-model-chains) when the Anthropic API, [Amazon Bedrock](/docs/en/amazon-bedrock#when-a-model-is-disabled-mid-session), [Google Cloud's Agent Platform](/docs/en/google-vertex-ai#when-a-model-is-disabled-mid-session), or Microsoft Foundry refuses the model. To pick a model that your account can use, run [`/model`](#setting-your-model).
+
+To have the request fail instead, set [`CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK=1`](/docs/en/env-vars) and remove any chain you configured.
+
 ### Automatic model fallback
 
-This section covers content-based fallback from Fable models, Opus 5.5, Sonnet 5.5, and Opus 5. For availability-based fallback when a model is overloaded or unavailable, see [Fallback model chains](#fallback-model-chains).
+For fallback when a model is overloaded or unavailable, see [Fallback model chains](#fallback-model-chains).
 
 Fable models, Opus 5.5, Sonnet 5.5, and Opus 5 run with safety classifiers, which most often flag cybersecurity and biology content. For those two categories, the fallback model depends on which model refused:
 
@@ -137940,13 +138197,11 @@ Fable models, Opus 5.5, Sonnet 5.5, and Opus 5 run with safety classifiers, whic
 
 On Amazon Bedrock, Google Cloud's Agent Platform, and Microsoft Foundry, Claude Code resolves these targets through your deployment's model IDs instead. See [Enable fallback on Bedrock, Agent Platform, and Foundry](#enable-fallback-on-bedrock-agent-platform-and-foundry).
 
-When Claude Code switches a flagged request to the fallback model for its category, it re-runs the request on that model. In your main conversation, it shows a notice in the transcript. To be asked first, see [Ask before switching](#ask-before-switching).
+When Claude Code switches a flagged request to the fallback model for its category, it re-runs the request on that model. In your main conversation, it shows a notice in the transcript. To be asked first, see [Ask before switching](#ask-before-switching). If an allowlist restricts your models, see [Restrict model selection](#restrict-model-selection) for which models your session can switch to.
 
 After a fallback, the session continues on the fallback model. To return to your original model, run [`/model`](#setting-your-model).
 
 Category-based fallback requires Claude Code v2.1.219 or later. Before v2.1.219, every flagged Fable 5 request re-ran on your provider's default Opus model, and Opus 5 was not a fallback source.
-
-The fallback model is checked against [`availableModels`](#restrict-model-selection). When it is blocked, no fallback occurs. The refusal is shown as a normal error and the session's model is unchanged.
 
 #### Effort level after a fallback
 
@@ -137980,7 +138235,6 @@ When you've chosen **Ask each time**, some cases behave differently:
 * In [cloud sessions](/docs/en/claude-code-on-the-web) on the mobile app, editing and retrying is not supported. Switch models, or continue the session from a desktop browser or the desktop app.
 * In [non-interactive mode](/docs/en/cli-reference#cli-flags) and SDK integrations that can't show the prompt, a flagged request ends the turn with a refusal instead.
 * In a subagent that Claude starts with the [Agent tool](/docs/en/tools-reference#agent-tool-behavior), Claude Code doesn't pause to ask, and the subagent fails instead of switching models. See [Subagents switch or fail without asking](#subagents-switch-or-fail-without-asking).
-* When the fallback target is blocked by [`availableModels`](#restrict-model-selection), Claude Code doesn't show the prompt. The flagged request ends with the refusal, the same as automatic fallback when the target is blocked.
 
 #### Subagents switch or fail without asking
 
@@ -137993,13 +138247,15 @@ When no fallback model is available, the subagent fails the same way with either
 
 #### Enable fallback on Bedrock, Agent Platform, and Foundry
 
-On [Amazon Bedrock](/docs/en/amazon-bedrock), [Google Cloud's Agent Platform](/docs/en/google-vertex-ai), and [Microsoft Foundry](/docs/en/microsoft-foundry), model IDs are provider-specific, so automatic fallback only operates when Claude Code can identify each model involved:
+On [Amazon Bedrock](/docs/en/amazon-bedrock), [Google Cloud's Agent Platform](/docs/en/google-vertex-ai), and [Microsoft Foundry](/docs/en/microsoft-foundry), automatic fallback has these requirements:
 
-* Claude Code must recognize the current model as a fallback source. Fable models are recognized when the model ID contains `claude-fable-5`, matches the value of `ANTHROPIC_DEFAULT_FABLE_MODEL`, or is mapped with [`modelOverrides`](#override-model-ids-per-version). Opus 5.5, Sonnet 5.5, and Opus 5 are recognized by their provider model ID or a [`modelOverrides`](#override-model-ids-per-version) mapping.
-* An Opus target must resolve in your deployment, whichever model refused: set `ANTHROPIC_DEFAULT_OPUS_MODEL`, or keep an Opus 4.8 entry in the provider's model list. Without one, fallback stays off for every source model, including Sonnet 5.5, and flagged requests end with a refusal.
+* The current model must be a fallback source. Fable models qualify when the model ID contains `claude-fable-5`, matches the value of `ANTHROPIC_DEFAULT_FABLE_MODEL`, or is mapped with [`modelOverrides`](#override-model-ids-per-version). Opus 5.5, Sonnet 5.5, and Opus 5 qualify by their provider model ID or a [`modelOverrides`](#override-model-ids-per-version) mapping.
+
+  In Claude Code v2.1.312 or later, a deployment name that Claude Code doesn't recognize, such as `team-prod`, also qualifies as a fallback source. Claude Code uses the same fallback models for that deployment as for a Fable model.
+* An Opus target must resolve in your deployment, whichever model refused.
 * The flagged category's fallback model must resolve in your deployment. If you set `ANTHROPIC_DEFAULT_OPUS_MODEL`, that model is the fallback for Fable models, Opus 5.5, and Opus 5 in each [category that has a fallback model](#automatic-model-fallback).
 
-If either model can't be identified, Claude Code doesn't switch. The flagged request ends with a refusal message, and you can switch models with [`/model`](#setting-your-model) and retry. To make both models identifiable, set the pins for your source model:
+To meet the requirements, set the variables for your source model:
 
 * **Fable models**: set `ANTHROPIC_DEFAULT_FABLE_MODEL` to your Fable model ID, and set `ANTHROPIC_DEFAULT_OPUS_MODEL` to an Opus model ID.
 * **Opus 5.5 or Opus 5**: [start your session](#setting-your-model) with the full model ID, and set `ANTHROPIC_DEFAULT_OPUS_MODEL` to another Opus model ID. If Claude Code recognizes that ID as a non-Opus model or the model that refused, the request ends with the refusal.
@@ -138007,11 +138263,11 @@ If either model can't be identified, Claude Code doesn't switch. The flagged req
 
 The fallback model must also have a context window at least as large as the session's, or Claude Code doesn't switch and the flagged request ends with the same refusal. On these providers the source models run with the [1M context window](#extended-context) by default. Pin a model that also does, such as Opus 4.8 in `ANTHROPIC_DEFAULT_OPUS_MODEL` or Sonnet 5 in `ANTHROPIC_DEFAULT_SONNET_MODEL`, by an ID Claude Code [can match to that model](#pin-models-for-third-party-deployments).
 
+If a flagged request ends with a refusal, switch models with [`/model`](#setting-your-model) and retry.
+
 #### Security research and biology workloads
 
 Workloads in offensive security or biology, including penetration testing, Capture the Flag (CTF) exercises, and biology-adjacent codebases, trigger fallback frequently, often on the first request. This is expected routing for these domains, not an account flag. If your organization needs Fable-class capability for this work, ask your Anthropic account team about trusted access programs.
-
-For substantive biology work on a Fable model or Opus 5.5, the first flagged request that switches models moves the session to Opus 5. Later biology-flagged requests end in refusals there, because Opus 5 has no biology fallback. On Opus 5 and Sonnet 5.5, those refusals start with the first flagged request.
 
 ### Adjust effort level
 
@@ -140570,7 +140826,7 @@ process.stdin.on('end', () => {
 
 ### Cost and duration tracking
 
-Track your session's API costs and elapsed time. The `cost.total_cost_usd` field accumulates the estimated cost of all API calls in the current session. The `cost.total_duration_ms` field measures the total time the session has been running, while `cost.total_api_duration_ms` tracks only the time spent waiting for API responses.
+Track your session's estimated cost and elapsed time with the `cost.total_cost_usd` and `cost.total_duration_ms` [fields](#available-data).
 
 Each script formats cost as currency and converts milliseconds to minutes and seconds:
 
@@ -142304,7 +142560,7 @@ In [non-interactive mode](/docs/en/headless) with `-p` and in the [Agent SDK](/d
 
 The Write tool creates a new file or overwrites an existing one with the full content provided. Write refuses to overwrite some [non-UTF-8 files](#non-utf-8-files), such as Shift-JIS text.
 
-Whether Claude must read an existing file in the current conversation before overwriting it depends on the model and the file:
+With some models and files, Claude must read an existing file in the current conversation before overwriting it:
 
 * Claude Opus 4.6, Claude Haiku 4.5, and older models always require the read, so a Write to an unread existing file fails with an error.
 * Newer models can overwrite a file they never read this session under the same conditions as [read-before-edit](#edit-tool-behavior): reading it wouldn't need a permission prompt and the Read tool is available.
@@ -142312,7 +142568,7 @@ Whether Claude must read an existing file in the current conversation before ove
 
 This constraint doesn't apply to new files.
 
-Viewing the file with Bash also satisfies this requirement under the same rules described in [Edit tool behavior](#edit-tool-behavior).
+Viewing the file with Bash can also satisfy this requirement under the same rules described in [Edit tool behavior](#edit-tool-behavior).
 
 For partial changes to an existing file, Claude uses Edit instead of Write.
 
