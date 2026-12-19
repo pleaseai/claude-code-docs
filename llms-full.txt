@@ -2064,14 +2064,15 @@ List an entry under `tools` to let a run do more:
 | `labels` | Add labels that the repository already has, and remove the ones it added | 8 labels. None whose name starts with `approvals:` or `claude-` |
 | `reviewers` | Add reviewers, and remove the ones it added | 8 reviewers |
 
-Approvals holds back some of a run's `tools` in observe mode and on some pull requests:
+Approvals lets a run use its `tools` entries, including `comment` and `labels`, on [pull requests from forks and outside contributors](/docs/en/approvals-pull-requests#pull-requests-from-forks-and-outside-contributors), whose authors can write text that steers the run.
 
-* **In observe mode**: a run keeps only `findings` and `code` from its `tools`. Approvals can list the findings in its own comment, and opens no new review threads. That holds while your policy file, or every rule that names the classifier and matches a changed file, says [`mode: observe`](/docs/en/approvals-policy#rule-keys).
-* **On some pull requests**: a run adds no comment, label, review thread, or GitHub review request. Examples are a pull request from a fork, and one where an author lacks write access
+In observe mode, a run keeps only `findings` and `code` from its `tools`. Approvals can list new findings in the comment that explains its verdict, in place of new review threads. That applies while your policy file, or every rule that names the classifier and matches a changed file, says [`mode: observe`](/docs/en/approvals-policy#rule-keys).
 
 #### `labels`
 
 Don't grant `labels` where a label gates a merge, a deploy, or a workflow. A label that a run adds is a real label on the pull request, and anything that reads labels can act on it.
+
+For example, once a maintainer [vouches for a fork's commit](/docs/en/approvals-pull-requests#pull-requests-from-forks-and-outside-contributors), the pull request's text could steer a run into adding a `safe-to-test` label that starts a workflow with your secrets.
 
 #### `reviewers`
 
@@ -23737,7 +23738,7 @@ After you pause or archive the project, a [thread on your computer](#run-a-threa
 
 ## Turn Projects on for your organization
 
-To turn Projects on for a Team or Enterprise organization, an [Owner](/docs/en/server-managed-settings#access-control) needs to turn on three settings in this order: **Cloud sessions**, **Chat and Cowork unified**, and **Project coordinator**. Some organizations can't use Projects, so check the [organization and seat requirements](#organization-and-seat-requirements) before you start.
+To turn Projects on for a Team or Enterprise organization, an [Owner](/docs/en/server-managed-settings#access-control) needs to turn on three settings in this order: **Cloud sessions**, **Chat and Cowork unified**, and **Project coordinator**. On a Team plan, the **Project coordinator** setting can be on by default, and you can [turn it off](#turn-projects-off). Some organizations can't use Projects, so check the [organization and seat requirements](#organization-and-seat-requirements) before you start.
 
 **1. Turn on Cloud sessions**
 
@@ -23802,10 +23803,6 @@ When you turn the **Project coordinator** setting off, threads that are already 
 
 * **Cloud threads**: [pause their projects](#pause-archive-or-delete-a-project), then resume them after you turn the **Project coordinator** setting back on.
 * **Threads on their own computer**: [quit the desktop app or `claude remote-control`](#run-a-thread-on-your-own-computer), whichever they connected the folder with.
-
-#### Keep Projects off on a Team plan
-
-If a notice under the **Project coordinator** toggle says Projects will be turned on for your team, select **Keep disabled** under the notice to keep them off.
 
 ## Usage and cost
 
@@ -27221,7 +27218,7 @@ A mode you pick in a local session is remembered per folder and outranks a `defa
 | **Accept edits** | `acceptEdits` | Claude auto-accepts file edits and common filesystem commands like `mkdir`, `touch`, and `mv`, but outside a cloud session still asks before running other terminal commands that aren't read-only. Use this when you trust file changes and want faster iteration. |
 | **Plan** | `plan` | Claude reads files and runs commands to explore, then proposes a plan before starting the work. Good for complex tasks where you want to review the approach first. |
 | **Auto** | `auto` | Claude runs without routine permission prompts; before actions such as most shell commands and network requests run, a background classifier checks that they align with your request. If the **Auto** option is grayed out or missing in the mode selector, see [Auto mode availability](#auto-mode-availability). |
-| **Bypass permissions** | `bypassPermissions` | Claude skips most permission prompts. Checks can still stop [actions no mode auto-approves](/docs/en/permission-modes#actions-no-mode-auto-approves), [external-site actions that classifiers flag](#browse-external-sites), and desktop actions such as deleting a session, though [archiving one](#work-across-sessions) runs. Equivalent to `--dangerously-skip-permissions`. On Pro, Max, and Ultra plans, enable "Allow bypass permissions mode" in **Settings > Code** or **Settings > Claude Code**. On Team and Enterprise plans, organization policy controls it. Only use this in sandboxed containers or VMs. |
+| **Bypass permissions** | `bypassPermissions` | Claude skips most permission prompts. Checks can still stop [actions no mode auto-approves](/docs/en/permission-modes#actions-no-mode-auto-approves) and desktop actions such as deleting a session, though [archiving one](#work-across-sessions) runs. Equivalent to `--dangerously-skip-permissions`. On Pro, Max, and Ultra plans, enable "Allow bypass permissions mode" in **Settings > Code** or **Settings > Claude Code**. On Team and Enterprise plans, organization policy controls it. Only use this in sandboxed containers or VMs. |
 
 The mode selector lists [`dontAsk` mode](/docs/en/permission-modes#allow-only-pre-approved-tools-with-dontask-mode) for a new local, SSH, or WSL session when you set the `permissions.defaultMode` key to `dontAsk` in one of these places:
 
@@ -27314,7 +27311,7 @@ The first time you click an external link in the chat, a dialog asks whether lin
 
 Claude can read and interact with external pages using the same tools it uses to [verify your app](#preview-your-app), with two additional safety checks:
 
-* When [auto mode is available](#auto-mode-availability) for the session, its safety classifiers review Claude's write actions on external pages, such as typing. The review applies in every permission mode, though from February 16, 2027, Claude Code v2.1.345 or later [can skip it in Bypass permissions mode](/docs/en/permission-modes#skip-all-checks-with-bypasspermissions-mode). A flagged action is blocked, or needs your approval after [repeated blocks](/docs/en/permission-modes#when-auto-mode-falls-back).
+* When [auto mode is available](#auto-mode-availability) for the session, its safety classifiers review Claude's write actions on external pages, such as typing. The review applies in every permission mode, though Claude Code v2.1.345 or later [can skip it in Bypass permissions mode](/docs/en/permission-modes#skip-all-checks-with-bypasspermissions-mode). A flagged action is blocked, or needs your approval after [repeated blocks](/docs/en/permission-modes#when-auto-mode-falls-back).
 * In permission modes other than Auto and Bypass permissions, a domain allowlist check also applies before Claude navigates to a new site.
 
 #### Approve Claude's actions on a site
@@ -44525,8 +44522,6 @@ With an API key or a Console login, MCP skills are on. They're also on with a [l
 #### Where MCP skills are supported
 
 You can use MCP skills in the VS Code extension, in local sessions you start in the Desktop app, and in a terminal, including in JetBrains IDEs. You can also use them in [cloud sessions](/docs/en/claude-code-on-the-web) you start at claude.ai/code or in the Desktop or mobile app.
-
-Skills from claude.ai connectors are rolling out gradually in local Desktop sessions. If you don't have them there yet, use a terminal session.
 
 You also need a Fable model, or Claude Opus 4.8, Sonnet 5, Haiku 5.5, or later. Unless you use a [cloud provider](#mcp-skills-on-cloud-providers), you need a direct connection to Anthropic with [feature flag fetching](/docs/en/env-vars#features-that-need-feature-flag-fetching) on. If your setup matches one of these, MCP skills aren't supported:
 
@@ -73940,7 +73935,7 @@ claude --permission-mode dontAsk
 
 ## Skip all checks with bypassPermissions mode
 
-`bypassPermissions` mode disables most permission prompts and safety checks so tool calls execute immediately, including writes to [protected paths](#protected-paths). [Claude in Chrome](/docs/en/chrome) actions can skip safety checks and permission prompts in this mode. From February 16, 2027, Desktop [Browser pane](/docs/en/desktop#preview-your-app) actions can skip them too, on Claude Code v2.1.345 or later.
+`bypassPermissions` mode disables most permission prompts and safety checks so tool calls execute immediately, including writes to [protected paths](#protected-paths). [Claude in Chrome](/docs/en/chrome) actions can skip safety checks and permission prompts in this mode. Desktop [Browser pane](/docs/en/desktop#preview-your-app) actions can skip them too, on Claude Code v2.1.345 or later.
 
 In `bypassPermissions` mode, each of the [actions no mode auto-approves](#actions-no-mode-auto-approves) ends in a prompt or a denial by default, though you can [turn off the prompt for dangerous `rm` commands](#turn-off-the-critical-path-removal-prompt-in-bypasspermissions-mode). The sandbox's auto-allow mode [can approve some removals in inline scripts](#critical-paths). The [Remove-Item in PowerShell](#remove-item-in-powershell) denies also apply in this mode.
 
@@ -91984,7 +91979,7 @@ docker build \
 
 The command substitution looks up the current `stable` release number and passes it as the build argument, so running the same command after a new stable release rebuilds the download layer with the newer binary. To pin a specific release for reproducible builds, pass the version number directly as `CLAUDE_CODE_VERSION`. Replace `stable` with `latest` in the lookup URL when you need a release newer than the stable channel, such as one a [newly launched model requires](/docs/en/model-config).
 
-With a [self-hosted Agent Proxy](/docs/en/self-hosted-agent-proxy), build with Claude Code from the `latest` channel. For the [egress check script](/docs/en/self-hosted-agent-proxy-setup#save-the-egress-check-script), also add the `iputils-ping` package.
+With a [self-hosted Agent Proxy](/docs/en/self-hosted-agent-proxy), build with Claude Code v2.1.352 or later. For the [egress check script](/docs/en/self-hosted-agent-proxy-setup#save-the-egress-check-script), also add the `iputils-ping` package.
 
 ## Size CPU and memory for sessions
 
@@ -128439,7 +128434,7 @@ You can start sessions, pipe content, resume conversations, and manage updates w
 | `claude remote-control` | Start a [Remote Control](/docs/en/remote-control) server to control Claude Code from claude.ai or the Claude app. Alias: `claude rc`. Runs in server mode (no local interactive session). See [Server mode flags](/docs/en/remote-control#start-a-remote-control-session). After you stop the server, you can bring back the sessions it was serving. See [Resume sessions after stopping the server](/docs/en/remote-control#resume-sessions-after-stopping-the-server) | `claude remote-control --name "My Project"` |
 | `claude respawn <id>` | Restart a [background session](/docs/en/agent-view#manage-sessions-from-the-shell), running or stopped. Use `--all` to restart running sessions, for example to pick up an updated Claude Code binary | `claude respawn 7c5dcf5d` |
 | `claude rm <id>` | Remove a [background session](/docs/en/agent-view#manage-sessions-from-the-shell) from the list. If Claude Code refuses to delete the session because of its worktree, see [Delete a session after Claude Code refuses](/docs/en/agent-view#delete-a-session-after-claude-code-refuses). The conversation transcript stays on your local machine, available through `claude --resume` | `claude rm 7c5dcf5d` |
-| `claude self-hosted-agent-proxy` | Run a [self-hosted Agent Proxy](/docs/en/self-hosted-agent-proxy), which adds saved credentials to requests from sessions in your [self-hosted environment](/docs/en/self-hosted-environments). Use `run` to start it, `download` to fetch the pinned proxy version, `status` to show whether it's ready, and `doctor` to [check its health](/docs/en/self-hosted-agent-proxy-troubleshooting#health-checks-for-the-agent-proxy). Linux only, in public beta. Requires a current Claude Code from the [`latest` channel](/docs/en/setup#configure-release-channel). See [Set up the self-hosted Agent Proxy](/docs/en/self-hosted-agent-proxy-setup) | `claude self-hosted-agent-proxy status` |
+| `claude self-hosted-agent-proxy` | Run a [self-hosted Agent Proxy](/docs/en/self-hosted-agent-proxy), which adds saved credentials to requests from sessions in your [self-hosted environment](/docs/en/self-hosted-environments). Use `run` to start it, `download` to fetch the pinned proxy version, `status` to show whether it's ready, and `doctor` to [check its health](/docs/en/self-hosted-agent-proxy-troubleshooting#health-checks-for-the-agent-proxy). Linux only, in public beta. Use Claude Code v2.1.352 or later. See [Set up the self-hosted Agent Proxy](/docs/en/self-hosted-agent-proxy-setup) | `claude self-hosted-agent-proxy status` |
 | `claude self-hosted-runner` | Start a runner process that registers this machine or container with a [self-hosted environment](/docs/en/self-hosted-environments) and hosts Claude Code cloud sessions on your infrastructure. Run `claude self-hosted-runner setup` for a guided operator walkthrough, `claude self-hosted-runner doctor` to [diagnose a deployed runner](/docs/en/self-hosted-environments-deploy#troubleshooting), and `claude self-hosted-runner orchestrator` to spawn [on-demand runners](/docs/en/self-hosted-environments-configuration#on-demand-runners). Requires Claude Code v2.1.224 or later | `claude self-hosted-runner setup` |
 | `claude setup-token` | Generate a long-lived OAuth token for CI and scripts. Prints the token to the terminal without saving it. Requires a Claude subscription. See [Generate a long-lived token](/docs/en/authentication#generate-a-long-lived-token) | `claude setup-token` |
 | `claude stop <id>` | Stop a [background session](/docs/en/agent-view#manage-sessions-from-the-shell). Also accepts `claude kill` | `claude stop 7c5dcf5d` |
@@ -140672,7 +140667,7 @@ A self-hosted Agent Proxy is a proxy you run in your own network, between the Cl
 
 The proxy checks a session's requests with Anthropic before it forwards them. When Anthropic allows a request, the proxy adds the credential that your organization saved for the request's host and forwards the request. Your sessions can then use your internal APIs and tools without being given your services' credentials. To set up the proxy, see [Set up the self-hosted Agent Proxy](/docs/en/self-hosted-agent-proxy-setup).
 
-The proxy is in public beta, needs [Claude Tag set up](/docs/en/self-hosted-agent-proxy-setup#what-setup-needs), and isn't available with [restricted compliance settings](#bundle-and-compliance-limits-of-the-agent-proxy), such as [HIPAA](/docs/en/legal-and-compliance#healthcare-compliance-baa). Self-hosted environments' [availability limits](/docs/en/self-hosted-environments#availability-and-limitations) apply. The self-hosted Agent Proxy is separate from [Agent Proxy](https://claude.com/docs/claude-tag/concepts/agent-identity#agent-proxy), which Anthropic runs for Anthropic-hosted environments.
+The proxy is in public beta, needs [Claude Tag set up](/docs/en/self-hosted-agent-proxy-setup#what-setup-needs), and isn't available with [restricted compliance settings](#bundle-and-compliance-limits-of-the-agent-proxy), such as [HIPAA](/docs/en/legal-and-compliance#healthcare-compliance-baa). Self-hosted environments' [availability limits](/docs/en/self-hosted-environments#availability-and-limitations) apply. The proxy is available in Anthropic's [supported regions](https://www.anthropic.com/supported-countries). The self-hosted Agent Proxy is separate from [Agent Proxy](https://claude.com/docs/claude-tag/concepts/agent-identity#agent-proxy), which Anthropic runs for Anthropic-hosted environments.
 
 ## How the self-hosted Agent Proxy works
 
@@ -140754,6 +140749,7 @@ Check which of your sessions' tools and protocols work through the Agent Proxy:
 
 Check your network and environments against these limits of the Agent Proxy:
 
+* **Runner versions**: once an environment has an [Agent Proxy key](/docs/en/self-hosted-agent-proxy-data#secrets-and-data-in-each-part-of-a-proxy-setup), its sessions on an outdated Claude Code can fail, even on runners that don't use the proxy. [Update all the environment's runners](/docs/en/self-hosted-agent-proxy-setup#issue-and-place-the-agent-proxy-key) before you issue the key.
 * **Corporate egress proxies**: forwarded session traffic and OAuth 2.0 token requests ignore `HTTPS_PROXY`, so the proxy's machine needs a [direct route](/docs/en/self-hosted-agent-proxy-reference#plan-the-agent-proxy%E2%80%99s-network) to the hosts that those requests go to, including the Anthropic API.
 * **IPv6-only networks**: the proxy can't connect to IPv4-only hosts that your network reaches through NAT64.
 * **Work in other environments**: Anthropic [refuses some built-in session tool calls](/docs/en/self-hosted-agent-proxy-troubleshooting#built-in-session-tool-calls-refused-behind-an-agent-proxy) that send work outside the session's environment, such as starting a session in an Anthropic-hosted environment.
@@ -141234,7 +141230,7 @@ To turn on the blocks, [set the variable and restart the proxy](/docs/en/self-ho
 
 To block some types of cloud call, set the `SELF_HOSTED_AGENT_PROXY_BLOCK_DANGEROUS_CLOUD_CALLS` environment variable to a comma-separated list, such as `secrets,credentials`. If the list has an unknown value, the proxy doesn't start. Use `all` where you can, because a call of one type can lead to access that another type blocks.
 
-Anthropic's [check of each request](/docs/en/self-hosted-agent-proxy-data#request-details-in-each-check) applies the blocks, so with `all`, if Anthropic adds a type, calls of that type can start failing while the proxy's version stays the same. To keep a fixed set of types, list them by name.
+Anthropic's [check of each request](/docs/en/self-hosted-agent-proxy-data#request-details-in-each-check) applies the blocks, so calls can start failing while the proxy's version stays the same. This happens if Anthropic adds calls to a type that you block, or adds a type while you use `all`. To keep a fixed set of types, list them by name.
 
 This table gives examples of the services and calls each type blocks:
 
@@ -141242,7 +141238,7 @@ This table gives examples of the services and calls each type blocks:
 | :- | :- | :- |
 | `secrets` | Secrets Manager, the Systems Manager API, and KMS | Secret Manager, Parameter Manager, and Cloud KMS |
 | `credentials` | STS, IAM, and some calls that return another service's token | STS, IAM, API keys, `setIamPolicy` calls, and services such as Cloud Build and GKE |
-| `compute` | EC2 and EBS | Compute Engine writes |
+| `compute` | EC2 and EBS | Compute Engine calls that write, or that read a VM's serial console output or screenshots |
 | `storage` | S3 copies and batch deletes | Some Cloud Storage copies |
 | `read-only` | Every call except S3 `GetObject`, `HeadObject`, `HeadBucket`, `ListObjects`, `ListObjectsV2`, and `GetBucketLocation` on a bucket's or access point's own host | Every call except `GET` and `HEAD` reads and BigQuery queries and jobs |
 
@@ -141269,7 +141265,7 @@ Calls that use an `aws_credentials` or `gcp_access_token` entry run as the proxy
 >
 > Apply the [AWS](#limit-aws-permissions-for-session-calls) or [Google Cloud](#limit-google-cloud-roles-for-session-calls) limits before you list services that manage VMs or deploy or run code, such as EC2, Lambda, ECS, and Compute Engine. Don't let the identity manage VMs or deploy or run code in any account or project that has the proxy, its identity, its secrets, a runner, or the [orchestrator](/docs/en/self-hosted-environments-configuration#on-demand-runners).
 >
-> Without the `read-only` type, some of these calls stay unblocked, such as Lambda calls and most ECS calls. Even with `all`, Compute Engine `GET` reads stay unblocked.
+> Without the `read-only` type, some of these calls stay unblocked, such as Lambda calls and most ECS calls. Even with `all`, most Compute Engine `GET` reads stay unblocked.
 
 ## Next steps
 
@@ -141489,7 +141485,7 @@ The following table shows the cause or fix for each message or failure on a runn
 | A runner exits at start with `(HTTP 407)` in an error that names the Agent Proxy | Update every copy of the proxy. Check that the [secret that the runner starts with](/docs/en/self-hosted-agent-proxy-data#secrets-and-data-in-each-part-of-a-proxy-setup) is current, and that the [Agent Proxy key](/docs/en/self-hosted-agent-proxy-setup#issue-and-place-the-agent-proxy-key) is for the same environment. If it still fails, contact your Anthropic account team. Before you opt out as the error suggests, see [Register a runner directly with Anthropic](#register-a-runner-directly-with-anthropic). |
 | A runner exits at start, and the proxy `refused the connection (HTTP 403)` | Check whether a device in front of the proxy refused the runner. If not, contact your Anthropic account team, because your organization's compliance settings may not allow the proxy. |
 | A runner exits at start, and the proxy `refused the connection (HTTP 503)` | Check the causes listed for `proxy unavailable` in [Errors on requests through the Agent Proxy](/docs/en/self-hosted-agent-proxy-troubleshooting#errors-on-requests-through-the-agent-proxy). |
-| A runner under the [egress rule](/docs/en/self-hosted-agent-proxy-setup#apply-the-runner-egress-rule) exits with `RegisterRunner failed: getaddrinfo EAI_AGAIN api.anthropic.com` | The runner is registering directly. Check that it gets the proxy's address. Then check for an older `claude`, including one that a wrapper script starts. [Update every copy of the proxy, then the runner's Claude Code](/docs/en/self-hosted-agent-proxy-troubleshooting#update-to-a-newer-agent-proxy-version) from the `latest` channel. Last, check for [settings that make it register directly](#register-a-runner-directly-with-anthropic). Leave DNS closed and `HTTPS_PROXY` unset. |
+| A runner under the [egress rule](/docs/en/self-hosted-agent-proxy-setup#apply-the-runner-egress-rule) exits with `RegisterRunner failed: getaddrinfo EAI_AGAIN api.anthropic.com` | The runner is registering directly. Check that it gets the proxy's address. Then check for [an older `claude`](/docs/en/self-hosted-agent-proxy-setup#runner-requirements-behind-the-agent-proxy), including one that a wrapper script starts. [Update every copy of the proxy, then the runner's Claude Code](/docs/en/self-hosted-agent-proxy-troubleshooting#update-the-agent-proxy-or-replace-its-key). Last, check for [settings that make it register directly](#register-a-runner-directly-with-anthropic). Leave DNS closed and `HTTPS_PROXY` unset. |
 | 403 `proxy refused: with no live session, this credential carries only its own calls` | Check whether the session has ended. If the runner sent the refused request and you strip the `Authorization` header, register the runner directly. |
 | 401 from the Anthropic API in a program that a session started | One cause is a token the program read before the session's token refreshed. Have the session start the program again. |
 
@@ -141559,7 +141555,7 @@ Make the proxy's certificate authorities (CAs) and listener certificate as the [
 
 The proxy's image must meet these requirements:
 
-* **Claude Code from the `latest` channel, not the proxy's binary**: the `run` command downloads the binary at start into `$XDG_DATA_HOME`. It refuses a folder on that path that another user can write, such as the top folder of an `emptyDir`.
+* **Claude Code v2.1.352 or later, not the proxy's binary**: the `run` command downloads the binary at start into `$XDG_DATA_HOME`. It refuses a folder on that path that another user can write, such as the top folder of an `emptyDir`.
 * **A user in the image**: an account entry for the proxy's user ID, or [`doctor`](/docs/en/self-hosted-agent-proxy-troubleshooting#health-checks-for-the-agent-proxy) fails its login check.
 * **Auto-update off**: in the image's [settings file](/docs/en/self-hosted-agent-proxy-setup#create-the-agent-proxy-account-and-install-its-claude-code) for that user, or with the `DISABLE_AUTOUPDATER` variable in the container's environment.
 
@@ -142267,9 +142263,10 @@ Set up a [self-hosted Agent Proxy](/docs/en/self-hosted-agent-proxy) on a Linux 
 
 Check [Before you start](#before-you-start), then work through setup in this order:
 
-1. [Set up the proxy](#set-up-the-self-hosted-agent-proxy) on its own VM.
-2. [Point runners at it](#point-runners-at-the-agent-proxy), and replace them under the [runner egress rule](#apply-the-runner-egress-rule).
-3. [Check that runners use it](#check-that-runners-use-the-agent-proxy).
+1. [Update all your environment's runners](#issue-and-place-the-agent-proxy-key) before you issue its first Agent Proxy key.
+2. [Set up the proxy](#set-up-the-self-hosted-agent-proxy) on its own VM.
+3. [Point runners at it](#point-runners-at-the-agent-proxy), and replace them under the [runner egress rule](#apply-the-runner-egress-rule).
+4. [Check that runners use it](#check-that-runners-use-the-agent-proxy).
 
 ## What a finished setup looks like
 
@@ -142374,7 +142371,7 @@ Create a non-root account named `agent-proxy`, without `sudo` or a group that gi
 
 **2. Install Claude Code for the account**
 
-[Install Claude Code](/docs/en/setup#install-claude-code) for that account alone, with the native installer and the `latest` channel. Use it only for the proxy.
+[Install Claude Code](/docs/en/setup#install-claude-code) v2.1.352 or later for that account alone, with the native installer. Use it only for the proxy.
 
 **3. Turn off automatic updates**
 
@@ -142511,7 +142508,13 @@ Issue the Agent Proxy key on claude.ai, and write it to a file on the proxy's VM
 
 > [!WARNING]
 >
-> Before you issue the environment's first Agent Proxy key, [update Claude Code](/docs/en/self-hosted-environments-deploy#pin-the-version) from the `latest` channel for all runners, including runners that won't use the proxy. Then replace each running runner, which interrupts its sessions. Once the environment has a key, new sessions on a runner that started with an outdated Claude Code can fail with `Required update to continue`. Running sessions can fail too.
+> Before you issue your self-hosted environment's first Agent Proxy key, update all its runners to Claude Code v2.1.352 or later, including runners that won't use the proxy. Once the environment has a key, new sessions on a runner that started with an outdated Claude Code can fail with `Required update to continue`. Running sessions can fail too.
+>
+> Replacing or stopping a runner interrupts its sessions, which can [lose unpushed work](/docs/en/self-hosted-environments-deploy#resumed-sessions-lose-unpushed-work). To update the runners, follow these steps:
+>
+> 1. [Prepare your runners for the update](/docs/en/self-hosted-environments-deploy#check-setup-before-update).
+> 2. [Update Claude Code](/docs/en/self-hosted-environments-deploy#pin-the-version).
+> 3. Replace each running runner, or stop it if it's an [on-demand runner](/docs/en/self-hosted-environments-configuration#on-demand-runners).
 
 Confirm the destination VM and the key file's path before you issue the key. You write the key from your own terminal directly into that file, which only the proxy's account can read. Keep the key only in that file:
 
@@ -142687,7 +142690,7 @@ Give each runner the proxy's address, a direct path to it, and current software:
 
 * [Allow the hosts](#hosts-that-sessions-reach-through-the-agent-proxy) before you give runners the address. Then set `https://<proxy-host>:8443` with the [`--agent-proxy-url`](/docs/en/self-hosted-environments-reference#runner-cli-flags) flag on each runner and orchestrator. With an orchestrator, your [`spawn-runner` hook](/docs/en/self-hosted-environments-configuration#the-spawn-runner-hook) must set the address on each runner it starts.
 * Don't route runners to the proxy through a corporate egress proxy. Under the [egress rule](#apply-the-runner-egress-rule), leave `HTTPS_PROXY` unset on runners.
-* Use a current Claude Code from the `latest` channel, in wrapper scripts and [lifecycle hooks](/docs/en/self-hosted-environments-configuration#lifecycle-hooks) too. If `claude self-hosted-runner --help` doesn't list `--no-agent-proxy-session-tokens`, update it. A `claude` that doesn't support the Agent Proxy ignores the proxy's address in its environment variables without an error, and its sessions can connect directly.
+* Use Claude Code v2.1.352 or later, in wrapper scripts and [lifecycle hooks](/docs/en/self-hosted-environments-configuration#lifecycle-hooks) too. A `claude` that doesn't support the Agent Proxy ignores the proxy's address in its environment variables without an error, and its sessions can connect directly.
 * Have any wrapper script or lifecycle hook that starts `claude` pass through the environment variables that the runner gives it. Otherwise, the runner's sessions can connect directly with no error.
 * Install git 2.31 or later. For [Anthropic-managed git](/docs/en/self-hosted-agent-proxy-data#github-traffic-the-proxy-relays), see [its requirements](/docs/en/self-hosted-environments-deploy#turn-the-anthropic-git-proxy-on).
 
@@ -143714,6 +143717,7 @@ The following table shows what to do for errors during setup:
 | `secret config: entry <n> of <m> (ids sorted)` at start | Fix that entry of the secrets file, counting entries in id order, then restart the proxy. |
 | CA errors such as `not a CA`, `lacks a subject key identifier`, `omits CertSign`, `the CA's key must be RSA`, or `combined CA PEM` | Follow [Replace the serving CA of the Agent Proxy](#replace-the-serving-ca-of-the-agent-proxy), but use only the two new `interception-ca` files. |
 | A runner exits at start with an error about its Agent Proxy URL | Fix the URL that the `spawn-runner` hook or the runner's image passes: it must start with `https://` and omit any user name or password. Also remove `--proxy-authorization-command` and `--proxy-authorization-file`, which can't be combined with an Agent Proxy URL, and meet the [runner requirements](/docs/en/self-hosted-agent-proxy-setup#runner-requirements-behind-the-agent-proxy). |
+| `Required update to continue:` in a message that names the agent proxy | For runners behind a running proxy, [update the proxy, then the runners](#update-the-agent-proxy-or-replace-its-key). For other runners, [follow the update steps](/docs/en/self-hosted-agent-proxy-setup#issue-and-place-the-agent-proxy-key). |
 | Sessions stay queued, and the runner's log has a `[runner:error]` line that says to remove `--agent-proxy-url` | Contact your Anthropic account team. |
 
 ## Next steps
