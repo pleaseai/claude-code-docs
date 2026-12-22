@@ -24860,6 +24860,8 @@ Comment commands, drafts, and pull requests from forks adjust those counts:
 
 In a repository with a [Claude Approvals](/docs/en/approvals-setup#what-approvals-costs) policy file, reviews can start that the **Review runs** setting wouldn't start, and [automatic ones can stop](/docs/en/approvals-policy#advisory).
 
+To pay for fewer reviews where [PR Steward](/docs/en/pr-steward) pushes fixes, you can [skip Code Review on its pushes](/docs/en/pr-steward-setup#skip-code-review-on-pr-steward’s-pushes).
+
 ## Estimate your spend
 
 Before a wide rollout, run a small pilot to estimate monthly spend from your own pull requests.
@@ -25455,6 +25457,8 @@ Have your script handle these cases in order:
 * **`normal` is above zero**: fail the job if you want to gate the merge. The `normal` key holds the count of Important findings, so Claude found at least one bug worth fixing before merge. To print only that count, add `| .normal` before the closing single quote.
 * **The line is missing**: the command prints an error that contains `no severity line` instead of counts, and exits with a non-zero status. Treat that as no verdict rather than as zero findings.
 
+Under the title `Code review skipped: PR Steward's own push`, the counts are copied from the last review. They can include findings that PR Steward has since fixed, and they omit any problems in the [commits that Code Review skipped](/docs/en/pr-steward-setup#skip-code-review-on-pr-steward’s-pushes). To update the counts, comment `@claude review`. To require a review of those commits before the merge, fail the job on this title.
+
 ## Request a review
 
 If your pull request is a draft or comes from a fork, automatic reviews skip it, so [request the review with a comment command](#review-drafts-and-pull-requests-from-forks). To get a review on your pull request, do one of these:
@@ -25717,6 +25721,7 @@ The following table shows what common titles of the **Claude Code Review** check
 | **Code review found no issues** | The review finished and posted no findings | If the pull request had an earlier review, look in the review body for a count of [findings the review omitted](/docs/en/code-review-pull-requests#what-a-later-review-covers) |
 | A title that says issues were found | The review finished with findings | If you don't see them on the diff, see [Find issues that aren't showing as inline comments](#find-issues-that-aren’t-showing-as-inline-comments) |
 | **Code review skipped — no new changes** | Code Review kept the result of an earlier review after your latest push | To get a review anyway, comment `@claude review` |
+| **Code review skipped: PR Steward's own push** | The push wasn't reviewed, because your organization chose to [skip Code Review on PR Steward's pushes](/docs/en/pr-steward-setup#skip-code-review-on-pr-steward’s-pushes) | To get a review anyway, comment `@claude review` |
 | **Code review not repeated — earlier findings still open** | Code Review kept the result of an earlier review after your latest push, and Important findings from that review are still open | Push a fix, or to get a review anyway, comment `@claude review`. See [When a push keeps the earlier result](/docs/en/code-review-pull-requests#when-a-push-keeps-the-earlier-result) |
 | **Code review failed** or **Code review timed out** | The review didn't finish | To run it again, see [Retrigger a failed or timed-out review](#retrigger-a-failed-or-timed-out-review) |
 | **Code review not run: no policy rule uses it** | An automatic review didn't run, because of the repository's Claude Approvals policy | See [Code review not run: no policy rule uses it](#code-review-not-run-no-policy-rule-uses-it) |
@@ -46902,7 +46907,7 @@ PR Steward adds each one at these times:
 | A progress comment | Before and after a piece of work |
 | Commits whose author and committer are `Claude <noreply@anthropic.com>` | When it pushes a fix |
 
-To [undo a push](#undo-a-fix-that-pr-steward-pushed), find the commits to revert in the progress comment after that push.
+To [undo a push](#undo-a-fix-that-pr-steward-pushed), find the commits to revert in the progress comment after that push. If you [muted PR Steward's comments](#mute-pr-steward’s-comments), look for the fix in the pull request's commit list.
 
 ### Example of a fix for a failing check
 
@@ -47013,6 +47018,17 @@ To have PR Steward work on your drafts in repositories that an Owner set to incl
 
 While the **Failing CI and merge conflicts** toggle is on, you can also say when PR Steward merges the base branch into yours. Set **Update your branch from the base** to **When it falls behind**, **Only on conflicts**, or **Never**.
 
+### Mute PR Steward's comments
+
+To get fewer comments from PR Steward while it keeps working, mute it. PR Steward then skips most comments that only report progress, such as its first comment and its comment after the pull request merges.
+
+A muted PR Steward still replies in review threads, answers questions, and comments when something needs your attention.
+
+You can mute PR Steward on one pull request or on every pull request that you open:
+
+* **One pull request**: post `@claude steward mute` as the only text of a top-level comment. You need write access to the repository. PR Steward adds the `claude-pr-steward-muted` label, which you can also add yourself. To unmute, comment `@claude steward unmute` or remove the label.
+* **Every pull request that you open**: go to [**PR Steward**](https://claude.ai/settings/claude-code#pr-steward) in **Settings > Code** on claude.ai and turn on the **Mute Steward's progress comments** switch. If you selected the **Off** option, [select another one](#turn-off-or-limit-pr-steward-on-all-your-pull-requests) to show the switch. PR Steward is muted from the next time it starts on a pull request, and stays muted after you comment `@claude steward unmute`.
+
 ### Save PR Steward instructions for every pull request you open
 
 To give PR Steward the same instructions on every pull request that you open, go to [**PR Steward**](https://claude.ai/settings/claude-code#pr-steward) in **Settings > Code** on claude.ai.
@@ -47066,6 +47082,7 @@ Your settings, the repository's file, and your comments can disagree. PR Steward
 
 * **Whether PR Steward starts**: [the option that you select](#turn-off-or-limit-pr-steward-on-all-your-pull-requests) and [**Include your draft PRs**](#choose-what-pr-steward-works-on) are checked before PR Steward reads any instructions
 * **What PR Steward does after it starts**: where your own settings and the repository's [`.claude/skills/steward/SKILL.md`](#save-pr-steward-instructions-for-everyone-in-a-repository) disagree, that file applies. Your comments on the pull request override your own settings there, and a comment that asks PR Steward to stop or hold off also overrides that file
+* **Whether PR Steward is [muted](#mute-pr-steward’s-comments)**: if your **Mute Steward's progress comments** switch is on when PR Steward starts, it stays muted after you comment `@claude steward unmute`
 
 ## Start or stop PR Steward
 
@@ -47285,9 +47302,9 @@ On the **Claude Ship** page, click **Edit** beside the repository. Set **Steward
 
 **6. Test PR Steward**
 
-Open a pull request from an account that has write access and that **Runs for** covers. Comment `@claude steward`. The `claude-pr-steward-watching` label and a comment headed **Claude PR Steward** appear.
+Open a pull request from an account that has write access and that **Runs for** covers. Comment `@claude steward`. The `claude-pr-steward-watching` label appears. Unless you [muted PR Steward](/docs/en/pr-steward-pull-requests#mute-pr-steward’s-comments), a comment headed **Claude PR Steward** appears too.
 
-If they don't appear, see [Troubleshoot PR Steward](/docs/en/pr-steward-troubleshooting).
+If the label doesn't appear, see [Troubleshoot PR Steward](/docs/en/pr-steward-troubleshooting).
 
 ## Roll out PR Steward to more pull requests
 
@@ -47449,6 +47466,36 @@ Change the monthly limit in [**Organization settings > Usage**](https://claude.a
 * **The limit for a bot's pull request**: see [Spending limit for pull requests from bots](#spending-limit-for-pull-requests-from-bots)
 
 With no usage credits left to spend, PR Steward doesn't start, and the **Claude Ship** page shows **Steward cannot start on pull requests**. Add usage credits or raise the limit on the **Usage** page.
+
+## Skip Code Review on PR Steward's pushes
+
+To pay for fewer reviews, you can have [Code Review](/docs/en/code-review) skip PR Steward's pushes with the **Skip reviews of Steward's own pushes** switch. By default, each of those pushes can start a [billed review](/docs/en/code-review-costs#how-often-reviews-run).
+
+> [!WARNING]
+>
+> If you skip these reviews, PR Steward's commits can merge unreviewed, because a required **Claude Code Review** check still passes. Before you skip them, [require an approval after each push with branch rules](#require-reviews-with-branch-rules). If you use [Claude Approvals](/docs/en/approvals), also check [whether your policy allows merges without human review](/docs/en/approvals-github-rules#merges-without-human-review).
+
+With Code Review and PR Steward both on, go to [**Organization settings > Claude Ship**](https://claude.ai/admin-settings/claude-ship) and turn on the **Skip reviews of Steward's own pushes** switch in either place:
+
+* **For the organization**: find it under the **Steward** switch.
+* **For one repository**: click **Edit** beside the repository. Your choice for the repository overrides the organization's setting.
+
+When Code Review skips one of PR Steward's pushes, the check run's title is **Code review skipped: PR Steward's own push**. To review the skipped commits, comment [`@claude review`](/docs/en/code-review-pull-requests#comment-commands).
+
+### Reviews that can still run after PR Steward pushes
+
+With the **Skip reviews of Steward's own pushes** switch on, a push from PR Steward can still start a billed review, for example:
+
+* **A review is in progress**: PR Steward pushes while a review of the pull request is queued or running
+* **Someone else's commit is unreviewed**: PR Steward pushes on top of a commit that someone else pushed and that Code Review hasn't finished reviewing
+
+### Claude Approvals after Code Review skips PR Steward's push
+
+If a condition in your Claude Approvals policy uses Code Review's result, Approvals can respond to a skipped review in several ways, for example:
+
+* Count an earlier review's result, such as one that your policy's [`reuse`](/docs/en/approvals-policy#reuse) key keeps. The **Claude Approvals** check can then pass on commits that Code Review skipped.
+* Start a billed review itself.
+* Fail the **Claude Approvals** check. To give the policy a new result, comment `@claude review`.
 
 ## Set up PR Steward's build environment
 
@@ -74543,6 +74590,10 @@ Pushing to any branch of the repository you're working in and creating a pull re
 ### Reads outside the working directories
 
 In auto mode, Claude reads files outside your [working directories](/docs/en/permissions#working-directories) without a prompt by default, apart from files on [network paths](/docs/en/permissions#network-paths). To make Claude's file tools refuse reads outside your working directories, set [`permissions.blockReadsOutsideWorkingDirectories`](/docs/en/settings-reference#permissions-blockreadsoutsideworkingdirectories) to `true`.
+
+### Have Claude ask before using a connector tool
+
+In auto mode, Claude can use a [connector](/docs/en/mcp#use-mcp-servers-from-claude-ai) tool without asking, even if you set it to **Needs approval**. To have Claude ask first in [cloud sessions](/docs/en/claude-code-on-the-web) you start, set the tool to **Always ask** in your [connector settings](https://claude.ai/customize/connectors), if available.
 
 ### Boundaries you state in conversation
 
