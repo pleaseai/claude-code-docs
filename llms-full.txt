@@ -1335,7 +1335,12 @@ Every background session has a short ID you can use from the shell. The ID is pr
 
 ### List sessions as JSON
 
-`claude agents --json` prints active sessions as a JSON array and exits: every live session, plus background sessions that are still working or blocked even when their process has exited. Add `--all` to also include completed background sessions, and `--cwd <path>` to limit the list to sessions started under that directory.
+`claude agents --json` prints these sessions as a JSON array and exits:
+
+* Sessions with a running process. If you share `~/.claude` between several machines or containers, a running session [can be missing](/docs/en/claude-directory#cleaned-up-automatically).
+* Background sessions in the `working` or `blocked` state that have no running process.
+
+Add `--all` to also include completed background sessions, and `--cwd <path>` to limit the list to sessions started under that directory.
 
 Each entry describes one session:
 
@@ -4451,6 +4456,12 @@ Release notes for Claude Code, including new features, improvements, and bug fix
 This page is generated from the [CHANGELOG.md on GitHub](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md). Longer releases are grouped by type of change, with long lists of improvements and bug fixes collapsed.
 
 Run `claude --version` to check your installed version.
+
+**2.1.355**
+
+December 22, 2026
+
+* Bug fixes and reliability improvements
 
 **2.1.354**
 
@@ -23340,6 +23351,8 @@ Claude Code deletes the files in the paths below once they're older than [`clean
 Session files in `sessions/`, auto memory, and Claude Desktop and Cowork transcripts each follow their own retention rule:
 
 * **`sessions/`**: contains small files for each running session, including one used to detect concurrent sessions and crashes. Claude Code removes each file when its session exits and can clear crash leftovers when a later session starts.
+
+  Claude Code can't tell from these files whether a session on another machine or in another container is running. If you share `~/.claude` between several machines or containers, a running session can be missing from [`claude agents --json`](/docs/en/agent-view#list-sessions-as-json).
 * **`seed-admin/`**: scratch git directories Claude Code makes while packaging your repository for an [ultrareview](/docs/en/ultrareview) or a [cloud session upload](/docs/en/claude-code-on-the-web#send-local-repositories-without-github). When an upload ends, or in a later session if it was interrupted, Claude Code removes that upload's directory and leaves `seed-admin/` in place.
 * **Auto memory**: the sweep doesn't delete the memory files in a project's [auto memory](/docs/en/memory#auto-memory) directory, `projects/<project>/memory/`. Claude Code removes that directory only if it has been empty for the whole retention period. Before v2.1.228, the sweep treated folders inside the memory directory as session data and could delete old files beneath it.
 * **Claude Desktop and Cowork transcripts**: Claude Code keeps the transcript of a session you started or most recently continued in Claude Desktop or Cowork at any age. To give these transcripts an age limit, set [`desktopSessionCleanupPeriodDays`](/docs/en/settings-reference#desktopsessioncleanupperioddays). Requires Claude Code v2.1.248 or later; earlier versions delete them after `cleanupPeriodDays`.
@@ -30371,6 +30384,15 @@ While a task still runs on a machine that refuses the user's key, Desktop keeps 
 
 If the SSH server's log shows connections that close before any login, they can be Desktop's tests of the SSH port. Desktop opens a connection to the port and closes it without sending anything.
 
+### Record which files a session reads or writes
+
+To record which files a session reads or writes, audit file access on the remote machine itself, for example with `auditd` on Linux. The SSH server's SFTP log misses files that don't go through the server's SFTP service, for example:
+
+* Files that Claude Code reads and edits directly on the machine
+* Some files that Claude Desktop reads, saves, and transfers
+
+File access outside the server's SFTP service bypasses `Subsystem sftp` options, such as `-R` for read-only access.
+
 ### Windows remote machines
 
 On a Windows remote machine, use Microsoft's OpenSSH Server. The shell that the SSH server starts can be `cmd.exe`, Windows PowerShell 5.1, or Git Bash.
@@ -30797,7 +30819,7 @@ If an SSH server or your own key uses an old encryption method, you see the warn
 
 Make the change for that method, then quit and reopen Claude Desktop:
 
-* **`SSH key exchange`, or `no matching key exchange method`**: update OpenSSH on the server, or on the jump host if the text says `jump host`. If its `sshd_config` has a `KexAlgorithms` line, add `ecdh-sha2-nistp521`, which Claude Desktop accepts, and reload `sshd`.
+* **`SSH key exchange`, or `no matching key exchange method`**: update OpenSSH on the server, or on the jump host if the text says `jump host`. Check that machine's `sshd_config` and the files in `/etc/ssh/sshd_config.d/`. Add `ecdh-sha2-nistp521`, which Claude Desktop accepts, to each `KexAlgorithms` line whose list doesn't start with `-`. If you edited any, reload `sshd`.
 * **`SSH key type ssh-dss (DSA)`**: your SSH agent signs in with a DSA key. Add a new key, and leave the DSA key where it is, including in the agent, which may have your only copy. In PowerShell on your Windows computer:
 
   1. To create a key, run `ssh-keygen -t ecdsa -b 384` and accept the default file name. If it asks whether to overwrite a file, enter `n`, and use your existing `id_ecdsa` key for the next steps.
@@ -31879,6 +31901,7 @@ The following table lists error messages and the section or step for each.
 | `Not loaded: rename <path>, then restart — its name uses "<name>", a name reserved for the skills synced from your claude.ai account` | [Configuration warnings](#a-skill-command-or-workflow-wasnt-loaded-because-its-name-is-reserved) |
 | `N skill or command names refused: run with --debug to see which ([names]), rename, then restart` | [Configuration warnings](#skill-or-command-name-refused) |
 | `Ignoring N permissions.allow entries from ... this workspace has not been trusted` | [Configuration warnings](#workspace-has-not-been-trusted) |
+| `set your own sign-in in your shell or ~/.claude/settings.json` | [Variables Claude Code ignores in `env`](/docs/en/settings-reference#variables-claude-code-ignores-in-env) |
 | `Two Claude Code config files exist: this run uses <path>, not <path>` | [Configuration warnings](#two-claude-code-config-files-exist) |
 | `a settings change wasn't saved` / `couldn't turn on <plugin>` | Make `~/.claude/settings.json` and the project's `.claude/settings.local.json` writable, then make the change again. If another tool generates the file, see [A change is lost in new sessions](/docs/en/settings#a-change-you-made-in-claude-code-is-lost-in-new-sessions). If a file isn't valid, see [Fix a broken settings file](/docs/en/settings#fix-a-broken-settings-file). |
 | `Turned off <rule> for now, but couldn't delete it from the settings file` | Remove the rule from the [settings file](/docs/en/settings#edit-a-settings-file) that lists it. |
@@ -37245,7 +37268,7 @@ Before v2.1.212, Claude Code used only Windows PowerShell 5.1 to start the servi
 Claude Code couldn't run its own binary to start the [background service](/docs/en/agent-view#the-supervisor-process) that hosts background sessions. On an npm installation, this usually means `npm install -g @anthropic-ai/claude-code` was replacing the binary at that moment, whether you ran it or the [auto-updater](/docs/en/setup#auto-updates) did. The error appears when you open a session from [agent view](/docs/en/agent-view):
 
 ```text theme={null}
-Couldn't start the background service — spawn background service: EACCES: permission denied, posix_spawn '/usr/local/lib/node_modules/@anthropic-ai/claude-code/bin/claude'
+Couldn't start the background service: spawn background service: EACCES: permission denied, posix_spawn '/usr/local/lib/node_modules/@anthropic-ai/claude-code/bin/claude'
 ```
 
 When you start a session with `/background` or `claude --bg`, the same reason appears inside `Couldn't reach the background service (...)`. During the same reinstall window the error can name another code instead, such as `ENOENT` or `ENOEXEC`, or `EUNKNOWN` or `EPERM` on Windows; an `EUNKNOWN` that persists across retries has a [different cause](#eunknown-when-starting-a-background-session).
@@ -37271,7 +37294,7 @@ The process Claude Code started as the [background service](/docs/en/agent-view#
 Couldn't reach the background service (background service exited before it became reachable (exit code N): <the service's first error line>) — run 'claude daemon status'
 ```
 
-When you open a session from [agent view](/docs/en/agent-view), the same reason follows `Couldn't start the background service —`. When the service printed nothing before exiting, the message says `nothing on stderr` instead.
+When you open a session from [agent view](/docs/en/agent-view), the same reason follows `Couldn't start the background service`. When the service printed nothing before exiting, the message says `nothing on stderr` instead.
 
 Claude Code reports the failure with the service's error line. Before v2.1.246, the failure surfaced only after a 45-second wait, as `background service did not become reachable within 45s`, without the service's error line.
 
@@ -39632,7 +39655,7 @@ An app that the guided setup creates subscribes to `pull_request`, `issue_commen
 
 ### Update an existing app
 
-GitHub applies a manifest only when the app is created, so an app created from an earlier version of the manifest keeps the permissions and events it was created with. If your app is missing any of the permissions or events above, add them in the app's settings on your GHES instance. GitHub then asks an owner of each installation to approve the new permissions, and the installation keeps its old permissions until they do.
+If your GitHub App is missing any of the [permissions or events](#github-app-permissions), add them in the app's settings on your GHES instance. GitHub then asks an owner of each installation to approve the new permissions, and the installation keeps its old permissions until they do.
 
 ### Manual setup
 
@@ -39642,9 +39665,9 @@ Claude generates the app's webhook URL when you save the connection. After you c
 
 ### Network requirements
 
-For Anthropic-hosted sessions, your GHES instance must be reachable from Anthropic infrastructure so Claude can clone repositories and post review comments. If your GHES instance is behind a firewall, allowlist Anthropic's [outbound IP addresses](https://platform.claude.com/docs/en/api/ip-addresses#outbound-ip-addresses). By default, sessions in a [self-hosted environment](/docs/en/self-hosted-environments-deploy#configure-git) clone from inside your network instead.
+For Anthropic-hosted sessions, your GHES instance must be reachable from Anthropic infrastructure so Claude can clone repositories and post review comments. If your GHES instance is behind a firewall, allowlist Anthropic's [outbound IP addresses](https://platform.claude.com/docs/en/api/ip-addresses#outbound-ip-addresses).
 
-Hosted pre-session flows, such as the repository picker, run on Anthropic's side before a session starts, so keep your GHES instance reachable from Anthropic infrastructure for self-hosted sessions too.
+By default, sessions in a [self-hosted environment](/docs/en/self-hosted-environments-deploy#configure-git) clone from inside your network instead. Hosted pre-session flows, such as the repository picker, run on Anthropic's side before a session starts, so keep your GHES instance reachable from Anthropic infrastructure for self-hosted sessions too.
 
 ## Developer workflow
 
@@ -39677,13 +39700,17 @@ Host plugin marketplaces on your GHES instance to distribute internal tooling ac
 | :- | :- | :- |
 | Claude Code CLI and desktop | Claude Code clones the marketplace repository using the machine's existing git credentials | Git access to your GHES host from their machine |
 | Managed settings (`extraKnownMarketplaces`) | Claude Code registers the entry and clones the repository using the machine's existing git credentials | Git access to your GHES host from their machine |
-| claude.ai organization plugin settings | An Owner selects the GHES instance as the source; Anthropic's backend fetches and syncs the repository using the GitHub App from [admin setup](#admin-setup) | Nothing per user once added. The Owner adding it needs their own GitHub Enterprise account connected as an access check, and the GitHub App must be installed on the marketplace repository |
-| claude.ai user settings | Anthropic's backend fetches the repository using the submitting user's GitHub Enterprise connection | Their own GitHub Enterprise account connected to Claude |
+| claude.ai organization plugin settings | Anthropic's backend fetches and syncs the repository using the GitHub App from [admin setup](#admin-setup) | Nothing per user once added |
+| claude.ai user settings | Anthropic's backend fetches the repository using the submitting user's GitHub Enterprise connection | Their own GitHub Enterprise account [connected to Claude](#marketplace-add-on-claude-ai-fails-with-a-github-access-error) |
 | Cloud sessions | Cloud sessions clone marketplaces inside the session sandbox. The sandbox can reach your GHES instance only when the session's repository is on that same instance, and its git credentials are scoped to the session's repositories | Not reliable for GHES-hosted marketplaces: a different host than the session's repository is not reachable, and even same-instance installs can fail. Use the CLI, managed settings, or claude.ai instead |
 
-> [!WARNING]
->
-> GitHub Enterprise connections on claude.ai are per user when a marketplace is added from user settings. The [admin setup](#admin-setup) connects your GHES instance to your organization, but it does not connect individual user accounts: each user who adds a GHES marketplace from their own settings must first connect their own GitHub Enterprise account, and one user's connection, including the Owner's, does not cover anyone else. Marketplaces added by an Owner in the organization plugin settings do not put this requirement on users, because ongoing fetches use the organization's GitHub App. The Owner adding the marketplace still needs their own GitHub Enterprise account connected at add time.
+To add a GHES marketplace in the claude.ai organization plugin settings, you need the following:
+
+* The Owner role in your Claude organization, or a Claude Enterprise [custom role](https://support.claude.com/en/articles/13930452-manage-custom-roles-on-enterprise-plans) whose **Libraries** permission is **Can manage**
+* Your own GitHub Enterprise account [connected to Claude](#marketplace-add-on-claude-ai-fails-with-a-github-access-error), with read access to the marketplace repository
+* The [GitHub App](#admin-setup) installed on the marketplace repository
+
+When you add the marketplace, select your GHES instance as the source.
 
 ### Add a GHES marketplace
 
@@ -39750,11 +39777,16 @@ A few features behave differently on GHES than on github.com. The [feature table
 
 ## Troubleshooting
 
+These fixes cover failed clones, marketplace adds, connections, and session starts on GHES.
+
 ### Cloud session fails to clone repository
 
-If `claude --cloud` fails with a clone error, verify that an Owner has completed setup for your GHES instance and that the GitHub App is installed on the repository you're working in. Ask the Owner who connected the instance to confirm that the hostname registered in Claude settings matches the hostname in your git remote.
+If a cloud session stops with "Authentication failed while accessing the repository", you may not have connected your own GitHub Enterprise account. Connect it from the repository picker on [claude.ai/code](https://claude.ai/code), then start a new session.
 
-If the session stops with "Authentication failed while accessing the repository", you may not have connected your own GitHub Enterprise account. Connect it from the repository picker on [claude.ai/code](https://claude.ai/code), then start a new session.
+If `claude --cloud` fails with a clone error, ask an Owner of your Claude organization to confirm the following:
+
+* [Admin setup](#admin-setup) is complete, and its GitHub App is installed on the repository you're working in
+* The hostname in [**Organization settings > Git providers**](https://claude.ai/admin-settings/source-control#github-enterprise) matches the hostname in your git remote
 
 ### Marketplace add fails with a policy error
 
@@ -39775,14 +39807,16 @@ On other claude.ai surfaces, a "Repository not found. If it's private, GitHub ac
 
 ### GHES instance not reachable
 
-If reviews or Anthropic-hosted cloud sessions time out, your GHES instance may not be reachable from Anthropic infrastructure. Confirm your firewall allows inbound connections from Anthropic's [outbound IP addresses](https://platform.claude.com/docs/en/api/ip-addresses#outbound-ip-addresses). Sessions in a [self-hosted environment](/docs/en/self-hosted-environments) reach GHES from inside your network, so when one of them can't clone, check the runner's own network path instead. For the repository picker and other hosted pre-session flows, see [Network requirements](#network-requirements).
+If reviews or Anthropic-hosted cloud sessions time out, confirm your firewall allows inbound connections to your GHES instance from Anthropic's [outbound IP addresses](https://platform.claude.com/docs/en/api/ip-addresses#outbound-ip-addresses).
+
+If a session in a [self-hosted environment](/docs/en/self-hosted-environments) can't clone, check that its runner can reach your GHES instance. For the repository picker and other hosted pre-session flows, see [Network requirements](#network-requirements).
 
 ### Connection test passes but a second test fails
 
-The second test connects to your GHES instance the way Anthropic-hosted cloud sessions do. Whether to check your firewall or try again depends on the message:
+When you test your GHES connection, you may see one of these messages about a second test, which connects the way Anthropic-hosted cloud sessions do:
 
-* **`Connection test passed, but a second test failed.`**: if your instance is behind a firewall, allow all of Anthropic's [outbound IP addresses](https://platform.claude.com/docs/en/api/ip-addresses#outbound-ip-addresses), because a connection test can pass even when your firewall blocks some of them. You can also try again in a few minutes.
-* **`Connection test passed, but a second test could not run.`**: try again in a few minutes.
+* **`Connection test passed, but a second test failed.`**: if your instance is behind a firewall, allow all of Anthropic's [outbound IP addresses](https://platform.claude.com/docs/en/api/ip-addresses#outbound-ip-addresses), because the second test can use different addresses than the first
+* **`Connection test passed, but a second test could not run.`**: try again in a few minutes
 
 To test again, open the connection's **More options** menu in [**Organization settings > Git providers**](https://claude.ai/admin-settings/source-control#github-enterprise) and select **Test connection**.
 
@@ -41347,7 +41381,7 @@ The matcher scopes the hook to `ExitPlanMode` only, so no other prompts are affe
 
 When the hook approves, Claude Code exits plan mode and restores whatever permission mode was active before you entered plan mode. The transcript shows "Allowed by PermissionRequest hook" where the dialog would have appeared. The hook path always keeps the current conversation: it can't clear context and start a fresh implementation session the way the dialog can.
 
-To set a specific permission mode instead, your hook's output can include an `updatedPermissions` array with a `setMode` entry. The `mode` value is any permission mode like `default`, `acceptEdits`, or `bypassPermissions`, and `destination: "session"` applies it for the current session only.
+To set a specific permission mode instead, return a [`setMode` entry](/docs/en/hooks#when-a-setmode-entry-is-ignored) in the `updatedPermissions` array of your hook's output. Set `destination: "session"` on the entry to apply the mode without saving it to a settings file.
 
 > [!NOTE]
 >
@@ -41355,7 +41389,7 @@ To set a specific permission mode instead, your hook's output can include an `up
 >
 > Claude Code never saves it as `defaultMode`.
 
-To switch the session to `acceptEdits`, replace the `command` line in that hook with this one:
+To switch a terminal session to `acceptEdits`, replace the `command` line in that hook with this one:
 
 ```json theme={null}
 "command": "jq -c '{hookSpecificOutput: {hookEventName: \"PermissionRequest\", decision: {behavior: \"allow\", updatedInput: .tool_input, updatedPermissions: [{type: \"setMode\", mode: \"acceptEdits\", destination: \"session\"}]}}}'"
@@ -56442,7 +56476,7 @@ These settings control where Claude opens and what the chat panel shows:
 
 ### Keyboard and session settings
 
-These settings control keyboard shortcuts and what happens to idle or interrupted sessions:
+These settings control keyboard shortcuts, notifications, and what happens to idle or interrupted sessions:
 
 | Setting | Default | Description | Minimum version |
 | :- | :- | :- | :- |
@@ -56452,6 +56486,7 @@ These settings control keyboard shortcuts and what happens to idle or interrupte
 | `enableReopenClosedSessionShortcut` | `true` | Use Cmd/Ctrl+Shift+T to [reopen the most recently closed Claude session tab](#vs-code-commands-and-shortcuts). | - |
 | `archiveInactiveSessions` | `14` | [Archive a session automatically](/docs/en/vs-code-guide#archive-or-restore-a-session) after this many days without activity: `1`, `2`, `7`, or `14`. Set `0` to turn it off | v2.1.265 |
 | `continueAfterReload` | `true` | After a window reload, Claude [continues the step that was interrupted](/docs/en/vs-code-guide#continue-conversations-after-a-reload) in the restored session | v2.1.274 |
+| `systemNotifications` | `false` | Get a notification from your operating system when Claude finishes or needs your answer while you're in another window. Requires the [**New Look** setting](#turn-the-new-look-on-or-off) to be on | v2.1.354 |
 
 ### Startup settings
 
@@ -58329,7 +58364,7 @@ Managed settings can lock down tools, turn on sandboxing, restrict MCP servers a
 | Control | What it does | Key settings |
 | :- | :- | :- |
 | [Permission rules](/docs/en/permissions) | Allow, ask, or deny specific tools and commands | `permissions.allow`, `permissions.deny` |
-| [Permission lockdown](/docs/en/permissions#managed-only-settings) | Make managed settings the [only settings source of permission rules](/docs/en/settings-reference#allowmanagedpermissionrulesonly). Disable `--dangerously-skip-permissions` | `allowManagedPermissionRulesOnly`, `permissions.disableBypassPermissionsMode` |
+| [Permission lockdown](/docs/en/permissions#managed-only-settings) | Limit which [permission rules](/docs/en/settings-reference#allowmanagedpermissionrulesonly) from developers' settings apply. Disable `--dangerously-skip-permissions` | `allowManagedPermissionRulesOnly`, `permissions.disableBypassPermissionsMode` |
 | [Starting permission mode](/docs/en/permission-modes#which-mode-a-session-starts-in) | Choose the permission mode your developers' terminal sessions start in instead of the built-in starting permission mode, or remove auto mode. [Switch permission modes](/docs/en/permission-modes#switch-permission-modes) lists when the VS Code extension reads a `defaultMode` you set | `permissions.defaultMode`, `permissions.disableAutoMode` |
 | [Sandboxing](/docs/en/sandboxing) | OS-level filesystem and network isolation with domain allowlists | `sandbox.enabled`, `sandbox.network.allowedDomains` |
 | [Managed policy CLAUDE.md](/docs/en/memory#deploy-organization-wide-claude-md) | Organization-wide behavioral guidance for Claude rather than a client-enforced rule | File at the managed policy path |
@@ -60334,9 +60369,7 @@ A deployed gateway gives you these features:
 
 ![Diagram showing Claude Code clients and Claude Desktop connecting over HTTPS with bearer tokens to a self-hosted Claude apps gateway inside your infrastructure, which signs users in against your IdP, stores auth state in PostgreSQL, relays telemetry to your OTLP collector, and forwards inference to Amazon Bedrock, Claude Platform on AWS, Google Cloud, Microsoft Foundry, or the Anthropic API](https://mintcdn.com/claude-code/VbyXug8hBU9UK6oT/images/claude-gateway-architecture.svg?fit=max\&auto=format\&n=VbyXug8hBU9UK6oT\&q=85\&s=9e4f1190fc56718144190a3db61c63af)
 
-> [!NOTE]
->
-> The gateway's own data plane sends nothing to Anthropic infrastructure unless the Anthropic API is a configured upstream. You control where telemetry, audit logs, managed settings, and your developers' IdP identity go, and the gateway sends none of them to Anthropic. For the remaining traffic the CLI process can send and how to close it, see [Compliance posture](/docs/en/claude-apps-gateway-deploy#compliance-posture).
+To see which data reaches Anthropic, see [Data flow](/docs/en/claude-apps-gateway-deploy#data-flow).
 
 ### Other gateway implementations
 
@@ -60689,7 +60722,12 @@ Settings passed by a launching process are parent settings. Claude Code ignores 
 
 #### Which machines need the opt-in
 
-Machines that only run Claude Desktop need it. Claude Desktop applies the model list and the disabled-tools list to embedded sessions itself, but the egress allowlist reaches them only as parent settings, in the form of `WebFetch` domain rules and sandbox network rules. Without the opt-in, those sessions run without the egress restriction, and nothing warns you. The gateway still rejects inference requests for models the policy doesn't grant.
+Machines that only run Claude Desktop need the `parentSettingsBehavior: "merge"` opt-in. A Code tab session under a [`cli` policy](/docs/en/claude-apps-gateway-config#choose-cli-or-code) can get the [egress allowlist](/docs/en/claude-apps-gateway-config#claude-desktop-overlay) only as [parent settings](/docs/en/managed-settings#let-an-embedding-host-add-policy), in two forms:
+
+* `WebFetch` domain rules, which allow listed hosts and don't block others
+* Sandbox network rules, which limit shell commands where the [sandbox](/docs/en/sandboxing) runs
+
+When Claude Code ignores parent settings, a Code tab session under a `cli` policy loses both kinds of rules. Claude Desktop still applies the model list and the disabled-tools list to embedded sessions. The gateway still rejects inference requests for models the policy doesn't grant.
 
 A plugin marketplace allowlist also reaches embedded sessions only as parent settings. When you turn user-added plugin marketplaces off in Claude Desktop's managed configuration, Claude Desktop 2.16120.0 or later hides marketplaces your organization didn't provision and refuses installs from them. To stop embedded sessions from loading plugins already installed from those marketplaces, it sends them a `strictKnownMarketplaces` list as parent settings. Without the opt-in, Claude Code ignores that list, and those plugins keep loading.
 
@@ -60772,7 +60810,7 @@ From an admin source below the winner, the two sandbox locks still apply, and `a
 
 The hooks lock and `allowManagedPermissionRulesOnly`'s effect on the developer's own rules need the winning source by default; under the `managedSourcesBehavior` merge opt-in in [how Claude Code combines managed sources](/docs/en/managed-settings#how-claude-code-combines-managed-sources), Claude Code applies the strictest value any source sets for every lock. On [`policyHelper`](/docs/en/settings-reference#policyhelper) fleets, Claude Code reads the locks from the helper's output alone.
 
-Each lock makes Claude Code ignore the developer's own entries for that setting, so include your organization's allowlists next to the locks:
+Include your organization's allowlists next to the locks:
 
 * **Network domains**: locking with an empty managed domain list blocks all sandboxed outbound traffic.
 * **MCP servers**: the lock blocks servers only when a managed source or the parent-supplied settings include an `allowedMcpServers` list.
@@ -62257,7 +62295,7 @@ managed:
             - "Read(./.env)"
             - "Read(./secrets/**)"
           disableBypassPermissionsMode: disable   # blocks --dangerously-skip-permissions
-        allowManagedPermissionRulesOnly: true     # ignore user/project permission rules
+        allowManagedPermissionRulesOnly: true     # limit which user/project permission rules apply
 
         # Environment pushed into the CLI process. DISABLE_UPDATES blocks
         # background and manual updates; DISABLE_AUTOUPDATER stops only
@@ -62280,7 +62318,7 @@ managed:
 | [`deniedModels`](/docs/en/settings-reference#deniedmodels), [`availableModelsMatch`](/docs/en/settings-reference#availablemodelsmatch) | Gateway + CLI | [Block specific models or versions](/docs/en/model-config#block-specific-models-or-versions) that `availableModels` would otherwise permit. A blocked model is rejected with a `400` at `/v1/messages` and is left out of `/v1/models`. The gateway's own check requires Claude Code v2.1.299 or later on the gateway server. The CLI's check requires v2.1.283 or later on clients, and earlier clients ignore both keys. |
 | `permissions.allow` / `.deny` | CLI | Tool and command rules. See [Permissions](/docs/en/permissions) and [what a Bash rule doesn't match](/docs/en/permissions#bash-rule-limits). |
 | `permissions.disableBypassPermissionsMode` | CLI | Set to `disable` to block [`bypassPermissions`](/docs/en/permission-modes#skip-all-checks-with-bypasspermissions-mode), the mode that skips permission prompts, and the `--dangerously-skip-permissions` flag |
-| `allowManagedPermissionRulesOnly` | CLI | When `true`, managed settings become the only settings source of permission rules. The [`allowManagedPermissionRulesOnly`](/docs/en/settings-reference#allowmanagedpermissionrulesonly) entry lists every source Claude Code then ignores. |
+| `allowManagedPermissionRulesOnly` | CLI | Set to `true` to limit which [permission rules](/docs/en/settings-reference#allowmanagedpermissionrulesonly) from developers' settings apply. |
 | `env` | CLI | Environment variables merged into the CLI process. Use for telemetry, auto-update, and model-name overrides. |
 | `hooks` | CLI | Org-wide [hooks](/docs/en/hooks) |
 | `managedMcpServers` | CLI | Remote MCP servers [provided to every matching developer](/docs/en/managed-mcp#provide-servers-through-managed-settings) alongside the servers they add themselves, `http` and `sse` only. See [MCP servers in a policy](#mcp-servers-in-a-policy). Requires Claude Code v2.1.259 or later on the gateway server and on clients. Earlier clients ignore the key. |
@@ -62653,7 +62691,7 @@ If your collector accepts only cumulative metrics, set [`OTEL_EXPORTER_OTLP_METR
 * **Code tab sessions under a `code` policy**: in the policy's `env` block, once you meet the [conditions for `code` settings to apply](#apply-code-settings-in-the-code-tab)
 * **Code tab sessions under a `cli` policy**: in the `env` block of the client-side managed settings on the machine that runs the session. Over SSH, that's the remote host.
 
-If you add the variable to a machine's managed settings, also set [`parentSettingsBehavior: "merge"`](/docs/en/claude-apps-gateway#set-the-opt-in) in the highest-priority source on that machine. Without it, Cowork sessions and Code tab sessions under a `cli` policy run without the egress allowlist and other policy that Claude Desktop passes them as parent settings.
+If you add the variable to a machine's managed settings, also set [`parentSettingsBehavior: "merge"`](/docs/en/claude-apps-gateway#set-the-opt-in) in the highest-priority source on that machine. Otherwise, Code tab sessions under a `cli` policy lose the [egress allowlist](#claude-desktop-overlay), and they and Cowork sessions lose other policy that Claude Desktop passes as [parent settings](/docs/en/managed-settings#let-an-embedding-host-add-policy).
 
 #### Add your own labels
 
@@ -63394,13 +63432,21 @@ This section answers the questions a security review asks: what data flows throu
 
 ### Data flow
 
+This table shows where each kind of data goes:
+
 | Data | Path | Sent to Anthropic by the gateway |
 | - | - | - |
-| Inference (prompts, completions) | CLI → gateway → your upstream | Only if the Anthropic API is a configured upstream |
+| Inference (prompts, completions) | CLI → gateway → your upstream | Depends on your upstreams, as described after this table |
 | Telemetry (OTLP metrics, plus [opt-in logs and traces](/docs/en/claude-apps-gateway-config#telemetry)) | CLI → gateway → your collector | Never |
 | Identity (email, groups, sub) | IdP → gateway → CLI; the CLI stamps it on OTLP exports. If you turn on [`forward_user_identity`](/docs/en/claude-apps-gateway-config#per-user-identity-headers-for-a-proxy-you-run), the gateway also sends the developer's email and IdP subject as headers to your proxy | Never |
 | Managed settings | Your gateway YAML → CLI | Never |
 | Audit log | Gateway stderr → your aggregator | Never |
+
+To see whether model requests, including prompts, reach Anthropic, check which [upstreams](/docs/en/claude-apps-gateway-config#upstreams) you configure.
+
+* Anthropic processes requests sent to the Claude API, Claude Platform on AWS, Claude Models on Google Cloud (Anthropic managed), and Microsoft Foundry.
+* On Google Cloud's Agent Platform, [some Claude models](https://support.claude.com/en/articles/18466110-compare-cloud-providers) also require you to turn on sharing prompts and responses with Anthropic.
+* On both Agent Platform and Amazon Bedrock, Covered Models, such as Claude Fable and Mythos models, require [at least 30 days of data retention](https://support.claude.com/en/articles/15425695-covered-models) by default.
 
 ### Threat model summary
 
@@ -63440,8 +63486,10 @@ The gateway applies per-IP rate limits on the device-grant endpoints, configurab
 
 ### Compliance posture
 
-* **Data residency**: the gateway's own data plane sends nothing to Anthropic unless the Anthropic API is a configured upstream; when it is, your existing data-handling agreement applies to the inference path. Telemetry, audit, identity, and settings go only to the destinations you configure.
-* **Host-process traffic**: the host process is the Claude Code CLI. `claude gateway` runs under the same third-party rules as Amazon Bedrock and Google Cloud's Agent Platform deployments and sends nothing to Anthropic. Before v2.1.227, the host process sent startup telemetry such as product version and platform, which setting `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` in the container environment turned off. Those releases also sent one `HEAD` request at boot, with no body or credentials, to `/api/hello` on `https://api.anthropic.com`, or on `ANTHROPIC_BASE_URL` when the environment set it, unless the environment also set a proxy variable such as `HTTPS_PROXY` or an mTLS client certificate. They ignored the response, so blocking that request at the egress firewall didn't affect the gateway.
+* **Data residency**: [Data flow](#data-flow) shows where each kind of data goes. When the Anthropic API is a configured upstream, your existing data-handling agreement applies to the inference path.
+* **Host-process traffic**: the host process is the Claude Code CLI. `claude gateway` runs under the same third-party rules as Amazon Bedrock and Google Cloud's Agent Platform deployments and doesn't send telemetry to Anthropic. Before v2.1.227, the host process sent:
+  * **Startup telemetry**, such as product version and platform. Setting `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` in the container environment turned it off.
+  * **One `HEAD` request at boot**, with no body or credentials, to `/api/hello` on `https://api.anthropic.com`, or on `ANTHROPIC_BASE_URL` when the environment set it. The host process skipped this request when the environment set a proxy variable such as `HTTPS_PROXY` or an mTLS client certificate. It ignored the response, so blocking the request at the egress firewall didn't affect the gateway.
 * **Client analytics**: the CLI disables its own usage analytics and error reporting while signed in to a gateway. Before the first sign-in, the CLI still sends startup events to Anthropic, including on machines whose managed settings force gateway sign-in. To keep those off too, deliver [`DISABLE_TELEMETRY`](/docs/en/managed-settings#turn-telemetry-off-for-your-organization) in the same [client-side managed settings](/docs/en/claude-apps-gateway-config#client-side-managed-settings) that force gateway sign-in.
 * **Error reporting**: the CLI turns error reporting off whenever its model requests go to any endpoint other than Anthropic's first-party API, such as Amazon Bedrock or a custom `ANTHROPIC_BASE_URL`.
 * **Client machines**: developers' CLIs still send WebFetch hostname checks and version checks to Anthropic unless `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `skipWebFetchPreflight: true` are set. [Plugin marketplace requests](#plugin-marketplace-requests) have their own off switches. See [data usage](/docs/en/data-usage).
@@ -70165,20 +70213,27 @@ To set up the sign-in, follow these steps:
 
 **1. Register Claude Code with your identity provider**
 
-Register Claude Code as a native or public client, and copy the client ID. Assign the application to the users or groups who can use your gateway. Microsoft Entra ID lets everyone in your tenant sign in until you [restrict the application](https://learn.microsoft.com/entra/identity-platform/howto-restrict-your-app-to-a-set-of-users).
+Register Claude Code as a native or public client, and copy the client ID. If you already registered a client for Claude Desktop, register another one for Claude Code so that you can turn off each app's sign-in separately.
 
-**2. Add the redirect address**
+**2. Choose who can sign in**
+
+Assign the application to the users or groups who can use your gateway. Microsoft Entra ID lets everyone in your tenant sign in until you [restrict the application](https://learn.microsoft.com/entra/identity-platform/howto-restrict-your-app-to-a-set-of-users).
+
+**3. Add the redirect address**
 
 Add the address that your identity provider sends developers back to after they sign in:
 
 * **Microsoft Entra ID**: under **Mobile and desktop applications**, add `http://127.0.0.1/gateway-sign-in/callback`. If the portal refuses the address, add it in the app manifest as a redirect URI for a public client
 * **Okta, or another provider that requires an exact port**: choose a port, such as `53180`, and add `http://127.0.0.1:53180/gateway-sign-in/callback`
 
-**3. Have your gateway check each token**
+**4. Have your gateway check each token**
 
-Configure your gateway to accept your identity provider's tokens only when their audience, the `aud` claim, is your client ID. Without that check, the gateway also accepts tokens that your identity provider issued for other applications.
+Have your gateway check the signature, issuer, expiry, and audience, the `aud` claim, of every token from your identity provider. To keep out tokens issued for other applications, accept only these audiences:
 
-**4. Write the sign-in settings**
+* **ID token**: Claude Code's client ID, or Claude Desktop's if the gateway serves both
+* **Access token**, if you switch to one under **Choose which token to send**: the audience assigned to your gateway
+
+**5. Write the sign-in settings**
 
 To point Claude Code at your gateway and identity provider, set the gateway's address and [`inferenceIdpOidc`](/docs/en/settings-reference#inferenceidpoidc), as in this example:
 
@@ -70197,18 +70252,18 @@ To point Claude Code at your gateway and identity provider, set the gateway's ad
 
 For Microsoft Entra ID, omit `redirectPort` and set `issuer` to `https://login.microsoftonline.com/YOUR_TENANT_ID/v2.0`.
 
-**5. Choose which token to send**
+**6. Choose which token to send**
 
 Claude Code sends the gateway an ID token in the `Authorization: Bearer` header. If your gateway needs an access token, add [`bearerTokenType` and `scopes`](/docs/en/settings-reference#inferenceidpoidc) to `inferenceIdpOidc`, and have the gateway check for its own audience.
 
-**6. Deploy the sign-in settings**
+**7. Deploy the sign-in settings**
 
 To turn on the sign-in, deploy the settings in one [managed settings file or device-wide MDM policy](/docs/en/managed-settings#delivery-mechanisms). These cases decide which:
 
 * **If you already have a device-wide MDM policy for Claude Code**: add them to it, because Claude Code then reads `inferenceIdpOidc` only from there
 * **If you use a [policy helper](/docs/en/settings-reference#policyhelper)**: add them to the MDM policy or managed settings file that names it
 
-**7. Tell developers how to sign in**
+**8. Tell developers how to sign in**
 
 On each computer, developers sign in as follows:
 
@@ -70573,7 +70628,7 @@ To make the allowlist authoritative, set `allowedMcpServers` and `allowManagedMc
 
 > [!NOTE]
 >
-> `allowManagedMcpServersOnly` is separate from `allowManagedPermissionRulesOnly`, which locks down [permission rules](/docs/en/permissions#managed-settings) only. Setting that flag does not enforce the MCP allowlist.
+> Setting the `allowManagedPermissionRulesOnly` key, which governs [permission rules](/docs/en/permissions#managed-settings), doesn't enforce the MCP allowlist.
 
 ### Match servers by URL, command, or name
 
@@ -70906,7 +70961,9 @@ This is the quickest way to put a policy on each machine: a `managed-settings.js
 
 **1. Write managed-settings.json**
 
-Write a `managed-settings.json` that holds the keys you've decided to enforce, in the same JSON shape as `settings.json`. The [Decide what to enforce](/docs/en/admin-setup#decide-what-to-enforce) table lists the keys behind each control, and each entry in the [settings reference](/docs/en/settings-reference) says whether a managed source can set it. This file blocks two file reads, turns off bypass mode, and makes Claude Code ignore permission rules from user, project, and local files and from `--allowedTools`:
+Write a `managed-settings.json` file that contains the keys you've decided to enforce, in the same JSON shape as `settings.json`. The [Decide what to enforce](/docs/en/admin-setup#decide-what-to-enforce) table lists the keys behind each control, and each entry in the [settings reference](/docs/en/settings-reference) says whether a managed source can set it.
+
+This file adds two [`Read` deny rules](/docs/en/permissions#read-and-edit) and turns off `bypassPermissions` mode. It also limits which [permission rules](/docs/en/settings-reference#allowmanagedpermissionrulesonly) from user, project, and local files and from `--allowedTools` apply:
 
 ```json managed-settings.json theme={null}
 {
@@ -71158,7 +71215,9 @@ Claude Code also applies these checks to parent-supplied values on their own:
 
 #### Keep Cowork folder access when only managed rules apply
 
-[Cowork](https://claude.com/docs/cowork/overview) in the Claude Desktop app runs its sessions on Claude Code and grants each session access to its working folders, such as the folder the user connects, through allow rules it supplies when it launches the session. When your managed policy sets [`allowManagedPermissionRulesOnly`](/docs/en/settings-reference#allowmanagedpermissionrulesonly), Claude Code keeps only the allow rules in the managed policy: it drops allow rules a host supplies as parent settings, as `--allowedTools`, or in a settings file, so writes to those folders lose their pre-approval. In a Cowork session that asks before edits, Cowork can't show the prompt, and Claude reports each write as blocked because the path resolves to a protected location or a path outside the connected folder.
+[Cowork](https://claude.com/docs/cowork/overview) sessions in the Claude Desktop app run on Claude Code with allow rules that Cowork supplies for their working folders, such as the folder the user connects.
+
+If you set [`allowManagedPermissionRulesOnly`](/docs/en/settings-reference#allowmanagedpermissionrulesonly), file edits in those folders lose their pre-approval. In a Cowork session that asks before edits, Cowork can't show the permission prompt. Claude then reports each write as blocked and gives a protected location or a path outside the connected folder as the reason.
 
 To restore the writes, add allow rules for those folders to the managed source Claude Code [selects](#precedence-within-the-managed-tier) on those machines: on an MDM-managed fleet, that's the MDM policy rather than a separate managed settings file. This example uses the file form, and an MDM policy takes the same keys. It keeps `allowManagedPermissionRulesOnly` set and allows edits under a `CoworkProjects` folder in each user's home directory; replace the path with the folders your users connect:
 
@@ -71198,6 +71257,9 @@ Managed settings also have these limits:
 * **A repository's API key**: a developer who runs Claude Code with a Console organization's API key from a repository's settings [can lose server-managed settings](/docs/en/server-managed-settings#security-considerations).
 * **Other tools**: managed settings bind Claude Code only. A developer who calls the API from another tool isn't under them.
 * **Allow rules and allowlists**: a developer can [add entries](/docs/en/settings#lists-merge-instead-of-overriding) to lists such as `permissions.allow` and `allowedMcpServers`, so deploy the list's [`allowManaged*Only` key](#managed-only-settings) where it has one. With [`allowManagedPermissionRulesOnly`](/docs/en/settings-reference#allowmanagedpermissionrulesonly), move the deny and ask rules you rely on into managed settings too.
+* **Allow rules that widen the sandbox**: if you set `allowManagedPermissionRulesOnly`, a developer can still add these allow rules:
+  * **`WebFetch(domain:...)` rules**: to stop them, set [`allowManagedDomainsOnly`](/docs/en/settings-reference#sandbox-network-allowmanageddomainsonly) to `true`
+  * **`Edit` rules**: you can't lock out the ones in a developer's user settings or `--settings` file
 
 ## Check that a policy is in force
 
@@ -71317,7 +71379,7 @@ The warning you get for an invalid field names the field and tells you what happ
 
 Claude Code reads the following keys only from a managed source; placing them in user or project settings files has no effect.
 
-Most of them are locks: the value a lock governs, such as permission rules or `sandbox.network.allowedDomains`, is an ordinary key that any level can set, and the lock tells Claude Code to honor only the managed value.
+Some managed-only keys lock another key. For example, any level can set `sandbox.network.allowedDomains`, and `sandbox.network.allowManagedDomainsOnly` makes the sandbox honor only the managed value.
 
 The table covers the permission, plugin, and delivery controls. For any key not listed here, the Scope column of the [settings reference](/docs/en/settings-reference#all-settings) index says whether it's managed-only.
 
@@ -71326,8 +71388,8 @@ The table covers the permission, plugin, and delivery controls. For any key not 
 | [`allowAllClaudeAiMcps`](/docs/en/settings-reference#allowallclaudeaimcps) | Load the claude.ai connectors Claude Code fetches itself alongside a deployed `managed-mcp.json` instead of suppressing them |
 | [`allowedChannelPlugins`](/docs/en/settings-reference#allowedchannelplugins) | Allowlist of channel plugins that may push messages. Replaces the default Anthropic allowlist when set. Requires `channelsEnabled: true`. See [Restrict which channel plugins can run](/docs/en/channels#restrict-which-channel-plugins-can-run) |
 | [`allowManagedHooksOnly`](/docs/en/settings-reference#allowmanagedhooksonly) | When `true`, restricts which hooks run; see [what runs under `allowManagedHooksOnly`](/docs/en/settings-reference#what-runs-under-allowmanagedhooksonly) for the full effect list |
-| [`allowManagedMcpServersOnly`](/docs/en/settings-reference#allowmanagedmcpserversonly) | When `true`, only `allowedMcpServers` from managed settings are respected. `deniedMcpServers` still merges from all sources. See [Keys read from every admin source](#keys-read-from-every-admin-source) for which managed sources can set it, and [Managed MCP configuration](/docs/en/managed-mcp) |
-| [`allowManagedPermissionRulesOnly`](/docs/en/settings-reference#allowmanagedpermissionrulesonly) | Makes managed settings the only settings source of permission rules. The entry lists every source it ignores |
+| [`allowManagedMcpServersOnly`](/docs/en/settings-reference#allowmanagedmcpserversonly) | When `true`, only `allowedMcpServers` from managed settings are respected. See [Keys read from every admin source](#keys-read-from-every-admin-source) for which managed sources can set it, and [Managed MCP configuration](/docs/en/managed-mcp) |
+| [`allowManagedPermissionRulesOnly`](/docs/en/settings-reference#allowmanagedpermissionrulesonly) | Limits which permission rules from developers' settings apply |
 | [`blockedMarketplaces`](/docs/en/settings-reference#blockedmarketplaces) | Blocklist of marketplace sources. Blocked sources are checked before downloading, so they never touch the filesystem. See [managed marketplace restrictions](/docs/en/plugins/org#restrict-what-users-can-install) |
 | [`channelsEnabled`](/docs/en/settings-reference#channelsenabled) | Allow [channels](/docs/en/channels) for the organization. See [enterprise controls](/docs/en/channels#enterprise-controls) for the default on each plan |
 | [`disableCommandPluginSources`](/docs/en/settings-reference#disablecommandpluginsources) | When `true`, blocks [`command` plugin sources](/docs/en/plugins/marketplace-reference#command-plugin-source) entirely, so the marketplace-declared command never runs. Also blocks marketplace [`headersHelper` commands](/docs/en/plugins/host-marketplace#authenticate-archive-downloads), except for a marketplace that managed settings themselves declare. When unset, follows `allowManagedHooksOnly`. Requires Claude Code v2.1.229 or later, and the `headersHelper` block requires v2.1.238 or later |
@@ -71341,7 +71403,7 @@ The table covers the permission, plugin, and delivery controls. For any key not 
 | [`pluginTrustMessage`](/docs/en/settings-reference#plugintrustmessage) | Custom message appended to the plugin trust warning |
 | [`policyHelper`](/docs/en/settings-reference#policyhelper) | Executable that computes managed settings at startup; see [Compute managed settings with a policy helper](/docs/en/settings-reference#policyhelper) |
 | [`sandbox.filesystem.allowManagedReadPathsOnly`](/docs/en/settings-reference#sandbox-filesystem-allowmanagedreadpathsonly) | When `true`, only `filesystem.allowRead` paths from managed settings are respected. `denyRead` still merges from all sources |
-| [`sandbox.network.allowManagedDomainsOnly`](/docs/en/settings-reference#sandbox-network-allowmanageddomainsonly) | Honor only managed `allowedDomains` and `WebFetch(domain:...)` allow rules; block other domains without prompting |
+| [`sandbox.network.allowManagedDomainsOnly`](/docs/en/settings-reference#sandbox-network-allowmanageddomainsonly) | Honor only managed allow entries, such as `allowedDomains` and `WebFetch(domain:...)` allow rules, in the sandbox's network allowlist; block other domains for sandboxed commands automatically |
 | [`strictKnownMarketplaces`](/docs/en/settings-reference#strictknownmarketplaces) | Controls which plugin marketplace sources users can add and install plugins from. See [managed marketplace restrictions](/docs/en/plugins/org#restrict-what-users-can-install) |
 | [`strictPluginOnlyCustomization`](/docs/en/settings-reference#strictpluginonlycustomization) | Block skills, agents, hooks, and MCP servers from user and project sources; `true` locks all four, an array names which |
 | [`wslInheritsWindowsSettings`](/docs/en/settings-reference#wslinheritswindowssettings) | When set in the HKLM registry or a file under `C:\Program Files\ClaudeCode`, have WSL read the Windows policy chain, and read `/etc/claude-code` only when [no Windows admin document is present](#present-admin-documents); the entry gives the order |
@@ -75863,7 +75925,7 @@ In [auto mode](/docs/en/permission-modes#eliminate-prompts-with-auto-mode), `san
 
 For organizations that need centralized control, administrators deploy managed settings, which rank above user and project settings. A developer can still [change or add to some values](/docs/en/managed-settings#what-a-developer-can-change). Server-managed settings are a client-side control: [Security considerations](/docs/en/server-managed-settings#security-considerations) lists cases where a session doesn't apply them. [Deploy managed settings](/docs/en/managed-settings) covers the delivery mechanisms, precedence within the managed tier, and the [keys that only managed settings can set](/docs/en/managed-settings#managed-only-settings).
 
-One of those keys, [`allowManagedPermissionRulesOnly`](/docs/en/settings-reference#allowmanagedpermissionrulesonly), makes managed settings the only settings source of permission rules. Its entry lists every source Claude Code then ignores.
+Administrators can set the managed-only [`allowManagedPermissionRulesOnly`](/docs/en/settings-reference#allowmanagedpermissionrulesonly) key to limit which permission rules from developers' settings apply.
 
 `disableBypassPermissionsMode` is typically placed in managed settings to enforce organizational policy, but it works from any scope. A user can set it in their own settings to lock themselves out of bypass mode.
 
@@ -89939,6 +90001,7 @@ Developers can add entries to the following keys, on top of your managed entries
 
 * `excludedCommands`
 * [`filesystem.allowWrite`](/docs/en/settings-reference#sandbox-filesystem-allowwrite)
+* [`filesystem.ask`](/docs/en/settings-reference#sandbox-filesystem-ask)
 * [`network.allowUnixSockets`](/docs/en/settings-reference#sandbox-network-allowunixsockets)
 * [`network.allowMachLookup`](/docs/en/settings-reference#sandbox-network-allowmachlookup)
 * [`ignoreViolations`](/docs/en/settings-reference#sandbox-ignoreviolations)
@@ -94518,7 +94581,7 @@ In a Team or Enterprise organization, if the page says you don't have access, as
 
 Add your configuration as JSON. All [settings available in `settings.json`](/docs/en/settings-reference#all-settings) are supported except those restricted to OS-level policy delivery; see [Current limitations](#current-limitations) for that short list. This includes [hooks](/docs/en/hooks), [environment variables](/docs/en/env-vars), and [managed-only settings](/docs/en/managed-settings#managed-only-settings) like `allowManagedPermissionRulesOnly`.
 
-This example enforces a permission deny list, prevents users from bypassing permissions, and restricts permission rules to those defined in managed settings. The `Bash(curl *)` rule matches `curl` [as Claude writes it](/docs/en/permissions#bash-rule-limits), not `/usr/bin/curl` or `sh -c 'curl …'`; for network enforcement that doesn't depend on the command text, add a [`sandbox` block with `allowManagedDomainsOnly`](/docs/en/sandboxing#configure-the-sandbox-for-your-organization).
+This example enforces a permission deny list, turns off `bypassPermissions` mode, and limits which [permission rules](/docs/en/settings-reference#allowmanagedpermissionrulesonly) from developers' settings apply:
 
 ```json theme={null}
 {
@@ -94534,6 +94597,8 @@ This example enforces a permission deny list, prevents users from bypassing perm
   "allowManagedPermissionRulesOnly": true
 }
 ```
+
+The first deny rule matches `curl` [as Claude writes it](/docs/en/permissions#bash-rule-limits) and misses `sh -c 'curl …'`. For network enforcement that doesn't depend on the command text, add a [sandbox block with `allowManagedDomainsOnly`](/docs/en/sandbox-admin-config).
 
 Hooks use the same format as in `settings.json`.
 
@@ -95277,7 +95342,7 @@ Two things keep a key in `.claude/settings.json` from applying for everyone who 
 #### Permission rules combine differently than you expected
 
 * **You chose "Yes, and don't ask again" on a permission prompt but still get prompted for the same tool.** That choice saved an `allow` rule to your local file, and an `allow` rule there doesn't outrank an `ask` rule from a project or managed file; [how permission rules combine](/docs/en/permissions#settings-precedence) explains the order. In the VS Code extension the approval card lets you pick the destination file, including the project's shared file, which changes the rule for everyone; in the CLI, Claude Code writes only to your local file.
-* **Your organization's allow rules still apply alongside yours.** That's expected: Claude Code merges [`permissions.allow`](/docs/en/settings-reference#permissions-allow) across scopes, unless your organization sets [`allowManagedPermissionRulesOnly`](/docs/en/settings-reference#allowmanagedpermissionrulesonly).
+* **Your organization's allow rules still apply alongside yours.** That's expected: Claude Code merges [`permissions.allow`](/docs/en/settings-reference#permissions-allow) across scopes. If your organization sets [`allowManagedPermissionRulesOnly`](/docs/en/settings-reference#allowmanagedpermissionrulesonly), the key limits which of your own rules apply.
 
 ### Exceptions to managed settings precedence
 
@@ -95560,8 +95625,9 @@ A `managed-settings.json` file that shows the shape of the managed keys, with on
 
 * `forceLoginMethod` and `forceLoginOrgUUID` pin the login method and organization
 * `availableModels` and `enforceAvailableModels` restrict which models sessions can use
-* `permissions.deny` denies two file reads and `curl` commands [as Claude writes them](/docs/en/permissions#bash-rule-limits), and `disableBypassPermissionsMode` removes the bypass permission mode
-* [`allowManagedPermissionRulesOnly`](/docs/en/settings-reference#allowmanagedpermissionrulesonly) and [`allowManagedMcpServersOnly`](/docs/en/settings-reference#allowmanagedmcpserversonly) make the managed permission and MCP allowlists the only ones that apply
+* `permissions.deny` lists two [file read rules](/docs/en/permissions#read-and-edit) and denies `curl` commands [as Claude writes them](/docs/en/permissions#bash-rule-limits)
+* `disableBypassPermissionsMode` removes the bypass permission mode
+* The [`allowManagedPermissionRulesOnly`](/docs/en/settings-reference#allowmanagedpermissionrulesonly) key limits which permission rules from developers' settings apply, and [`allowManagedMcpServersOnly`](/docs/en/settings-reference#allowmanagedmcpserversonly) makes the managed MCP allowlist the only one that applies
 * `allowedMcpServers` pins the MCP server by URL
 * `strictKnownMarketplaces` allows one plugin marketplace
 * `sandbox` sandboxes commands with a fixed network allowlist and no unsandboxed retry. Its `failIfUnavailable` key [stops Claude Code from starting where the sandbox can't run](/docs/en/sandbox-admin-config#enforce-sandboxing-with-managed-settings), except in an Anthropic-hosted environment
@@ -95654,7 +95720,7 @@ Administrators deploy a file like this as `managed-settings.json`, or the same J
 >     // Remove the bypass-permissions mode from every session
 >     "disableBypassPermissionsMode": "disable"
 >   },
->   // Ignore permission rules from user, project, and local settings
+>   // Limit which permission rules from user, project, and local settings apply
 >   "allowManagedPermissionRulesOnly": true,
 >   // Only the GitHub MCP server, matched by URL rather than by name, since a user can
 >   // name any server "github". User-added servers that don't match don't load, including
@@ -95727,7 +95793,7 @@ Every key below links to its entry. Scope lists the [files](/docs/en/settings#se
 | [`allowedProviders`](#allowedproviders) | Limit which [API providers](/docs/en/third-party-integrations) a machine may use | Authentication and providers | Managed |
 | [`allowManagedHooksOnly`](#allowmanagedhooksonly) | Run only the [hooks](/docs/en/hooks) your organization deploys | Hooks and automation | Managed |
 | [`allowManagedMcpServersOnly`](#allowmanagedmcpserversonly) | Make the managed [MCP](/docs/en/mcp) allowlist the only one that applies | MCP | Managed |
-| [`allowManagedPermissionRulesOnly`](#allowmanagedpermissionrulesonly) | Make [managed settings](/docs/en/managed-settings) the only settings source of [permission rules](/docs/en/permissions#managed-settings) | Permission settings | Managed |
+| [`allowManagedPermissionRulesOnly`](#allowmanagedpermissionrulesonly) | Limit which [permission rules](/docs/en/permissions#managed-settings) from developers' settings apply | Permission settings | Managed |
 | [`allowMobileSimulatorToolsOutsideSandbox`](#allowmobilesimulatortoolsoutsidesandbox) | Let Claude use the [desktop](/docs/en/desktop) iOS Simulator pane where managed settings require the sandbox | Tools | Managed |
 | [`allowNestedModelAccessUnderForceLogin`](#allownestedmodelaccessunderforcelogin) | Allow [`--nested-model-access`](/docs/en/self-hosted-environments-reference#runner-cli-flags) on a self-hosted runner host that restricts login | Authentication and providers | Managed |
 | [`alwaysThinkingEnabled`](#alwaysthinkingenabled) | Turn [extended thinking](/docs/en/model-config#extended-thinking) off for every session | Model and responses | Any file |
@@ -95906,6 +95972,7 @@ Every key below links to its entry. Scope lists the [files](/docs/en/settings#se
 | [`sandbox.filesystem.allowManagedReadPathsOnly`](#sandbox-filesystem-allowmanagedreadpathsonly) | Honor `allowRead` entries only from [managed settings](/docs/en/sandbox-admin-config#keep-developers-from-widening-the-policy) | Sandbox settings | Managed |
 | [`sandbox.filesystem.allowRead`](#sandbox-filesystem-allowread) | Re-open reading inside a region that [`denyRead`](#sandbox-filesystem-denyread) blocks or that's hidden by default | Sandbox settings | Any file |
 | [`sandbox.filesystem.allowWrite`](#sandbox-filesystem-allowwrite) | Add paths [sandboxed](/docs/en/sandboxing) commands can write to | Sandbox settings | Any file |
+| [`sandbox.filesystem.ask`](#sandbox-filesystem-ask) | List paths to approve before [sandboxed](/docs/en/sandboxing) commands use them | Sandbox settings | Any file |
 | [`sandbox.filesystem.denyRead`](#sandbox-filesystem-denyread) | Block [sandboxed](/docs/en/sandboxing) commands from reading specific paths | Sandbox settings | Any file |
 | [`sandbox.filesystem.denyWrite`](#sandbox-filesystem-denywrite) | Block [sandboxed](/docs/en/sandboxing) commands from writing to specific paths | Sandbox settings | Any file |
 | [`sandbox.filesystem.disabled`](#sandbox-filesystem-disabled) | Turn off filesystem isolation while keeping network isolation | Sandbox settings | User or managed |
@@ -96533,7 +96600,9 @@ Decide what Claude can do without asking, the default permission mode for new se
 
 ### `allowManagedPermissionRulesOnly`
 
-Make managed settings the only settings source of permission rules. Claude Code then ignores `allow`, `ask`, and `deny` rules in user, project, local, and `--settings` files, ignores `--allowedTools`, hides the always-allow choices in permission prompts, and stops saving new rules.
+Limit which permission rules apply from user, project, local, and `--settings` files and from `--allowedTools`. The key covers allow, ask, and deny rules, so move the ones you rely on into managed settings.
+
+When the sandbox is on, a developer's `Edit` and `WebFetch(domain:...)` allow rules in those files can still widen what shell commands can write to and connect to. For the settings you can lock, see [Limit which sandbox settings developers can change](/docs/en/sandbox-admin-config#keep-developers-from-widening-the-policy).
 
 When [parent settings from an embedding host](/docs/en/managed-settings#let-an-embedding-host-add-policy) apply, Claude Code treats them as part of the managed tier. It drops their `allow` rules and `additionalDirectories`, and keeps their `deny` and `ask` rules except `Read` and `Edit` rules whose pattern starts with `!`. A host can't carve paths out of the managed rules with a `!` rule, whether or not you set this key.
 
@@ -96557,7 +96626,7 @@ Skills from managed settings and bundled skills keep their `allowed-tools`. `@in
 
 * **Scope**: [`Managed`](#scopes)
 * **Type**: Boolean
-  * `true`: managed settings become the only settings source of permission rules
+  * `true`: Claude Code limits which permission rules from user, project, local, and `--settings` files apply
   * `false`: Claude Code applies permission rules from user, project, local, and `--settings` files in addition to the managed ones
 * **Default**: unset, so Claude Code applies permission rules from user, project, and local settings and from `--settings`, in addition to the managed ones
 
@@ -96721,7 +96790,7 @@ A matching tool use can still run without your approval if a [`PermissionRequest
 
 List the tool uses Claude Code blocks. Use it for files that hold API keys, secrets, or environment values: Claude Code excludes matching files from file discovery and search results, denies reads of them, and blocks the [Edit and Write tools](/docs/en/permissions#read-and-edit) on the matching paths.
 
-Read and Edit deny rules apply to Claude's built-in file tools and to [some Bash commands](/docs/en/permissions#what-read-and-edit-rules-cover), such as `cat .env`. These rules aren't a complete block. For example, they don't apply to a script that opens files itself or to a command that reads files without naming them, such as `grep -r pattern .`. For OS-level enforcement, [enable the sandbox](/docs/en/sandboxing).
+Read and Edit deny rules apply to Claude's built-in file tools and to [some Bash commands](/docs/en/permissions#what-read-and-edit-rules-cover), such as `cat .env`. Other commands can still reach matching files unless the sandbox blocks them. These include a script that opens files itself and a command that reads files without naming them, such as `grep -r pattern .`. For OS-level enforcement, [enable the sandbox](/docs/en/sandboxing).
 
 * **Scope**: [`Any file`](#scopes)
 * **Type**: array of permission rule strings
@@ -97166,10 +97235,10 @@ Control which paths sandboxed commands can read and write. By default they can r
 * Directories you add with `--add-dir`, `/add-dir`, or `permissions.additionalDirectories`
 * `/tmp/claude` and `~/.npm/_logs`
 
-Widen or narrow that access with the four path lists, or switch the filesystem layer off with `disabled`.
+Widen or narrow that access with the arrays of paths under **Type**, or turn filesystem isolation off with the `disabled` key.
 
 * **Scope**: [`Any file`](#scopes)
-* **Type**: object with `allowWrite`, `denyWrite`, `denyRead`, and `allowRead` arrays, plus the `allowManagedReadPathsOnly` and `disabled` Booleans
+* **Type**: object with `allowWrite`, `denyWrite`, `denyRead`, `allowRead`, and `ask` arrays, plus the `allowManagedReadPathsOnly` and `disabled` Booleans
 * **Default**: unset, so the default read and write limits apply
 
 This example lets sandboxed commands write to a build directory and your kubeconfig, and hides your PostgreSQL password file:
@@ -97197,7 +97266,7 @@ When you edit a list during a session, Claude Code [applies the change to the ru
 
 #### Sandbox path prefixes
 
-Paths in `allowWrite`, `denyWrite`, `denyRead`, `allowRead`, and [`credentials.files`](#sandbox-credentials-files) resolve by their prefix:
+Paths in the `sandbox.filesystem` lists and in [`credentials.files`](#sandbox-credentials-files) resolve by their prefix:
 
 | Prefix | Meaning | Example |
 | :- | :- | :- |
@@ -97211,12 +97280,12 @@ In the `sandbox.filesystem` lists, Claude Code strips a trailing slash from a di
 
 ##### Where wildcards work in sandbox paths
 
-The wildcards `*`, `?`, and `**` work in all four `sandbox.filesystem` path lists on macOS and in fewer places on Linux and WSL2:
+The wildcards `*`, `?`, and `**` work in the following path lists on macOS and in fewer places on Linux and WSL2:
 
 | `sandbox.filesystem` list | What works on Linux and WSL2 | Example that doesn't work on Linux and WSL2 | What to write instead |
 | :- | :- | :- | :- |
-| `denyRead`, `allowRead` | A trailing `/**` works, so `~/build/**` covers the same directory as `~/build`. Any other wildcard works only after the first directory name of the entry's [full path](#sandbox-path-prefixes). | `/**/*.pem` in `denyRead` covers nothing, so it blocks no reads | `/srv/**/*.pem`, with one entry for each top-level directory |
-| `allowWrite`, `denyWrite` | Only a trailing `/**` works, so `~/build/**` covers the same directory as `~/build` | `./src/*` covers only a file or directory in `src` that is itself named `*`, and nothing when there is none | `./src`, which covers everything under `src`, or one entry for each path |
+| `denyRead`, `allowRead`, and [`ask`](#sandbox-filesystem-ask) for reads | A trailing `/**` works, so `~/build/**` covers the same directory as `~/build`. Any other wildcard works only after the first directory name of the entry's [full path](#sandbox-path-prefixes). | `/**/*.pem` in `denyRead` covers nothing, so it blocks no reads | `/srv/**/*.pem`, with one entry for each top-level directory |
+| `allowWrite`, `denyWrite`, and `ask` for writes | Only a trailing `/**` works, so `~/build/**` covers the same directory as `~/build` | `./src/*` covers only a file or directory in `src` that is itself named `*`, and nothing when there is none | `./src`, which covers everything under `src`, or one entry for each path |
 
 In `~/keys/*.pem`, the wildcard comes after the first directory name, which is `home` for a home directory of `/home/alice`:
 
@@ -97310,7 +97379,7 @@ Block sandboxed commands from reading specific paths, such as credential files t
 }
 ```
 
-Claude Code merges entries across every settings scope the session loads. When [`filesystem.disabled`](#sandbox-filesystem-disabled) is `true`, Claude Code doesn't enforce these entries.
+Claude Code merges entries across every settings scope the session loads. When [`filesystem.disabled`](#sandbox-filesystem-disabled) is `true`, Claude Code doesn't enforce these entries. On Linux and WSL2, your working directory and the paths you grant write access to stay readable if they're at or inside a listed path.
 
 ### `sandbox.filesystem.allowRead`
 
@@ -97337,7 +97406,48 @@ In project settings, this example limits what sandboxed commands can read in you
 
 Claude Code resolves a `.` entry to the project root in project settings and to `~/.claude` in user settings. Claude Code merges entries across the settings files the session loads unless [`allowManagedReadPathsOnly`](#sandbox-filesystem-allowmanagedreadpathsonly) is set, and excludes entries from repository settings while the [`permissions.blockReadsOutsideWorkingDirectories`](#sandboxed-commands-under-the-block) setting is on.
 
-If managed settings or `--settings` include [certain keys](/docs/en/sandbox-admin-config#repository-settings-under-an-admin-required-sandbox) or a read deny, such as a `denyRead` entry, Claude Code can also exclude a repository's `allowRead` entries.
+Claude Code can also exclude a repository's `allowRead` entries in these cases:
+
+* Managed settings or `--settings` include [certain keys](/docs/en/sandbox-admin-config#repository-settings-under-an-admin-required-sandbox) or a read deny, such as a `denyRead` entry.
+* An [`ask`](#sandbox-filesystem-ask) entry in your user settings blocks reads. Claude Code then excludes some entries, such as those at or inside the blocked path.
+
+### `sandbox.filesystem.ask`
+
+List paths that you want to approve before sandboxed commands use them. If a blocked command's error names the path, you see a permission prompt after Claude finishes responding. Requires Claude Code v2.1.354 or later.
+
+* **Scope**: [`Any file`](#scopes)
+* **Type**: array of path strings, using the [sandbox path prefixes](#sandbox-path-prefixes), or objects with a `path` field and these optional fields:
+  * `access`: `"write"` to block only writes
+  * `reason`: text to show in the permission prompt, ignored in project and local settings
+  * `yesLasts`: `"session"` to remove the choice to save your approval for later sessions
+* **Default**: unset
+
+This example for your user settings blocks access to `~/Notes` and write access to `~/Reports` until you allow each path:
+
+```json settings.json theme={null}
+{
+  "sandbox": {
+    "filesystem": {
+      "ask": [
+        "~/Notes",
+        { "path": "~/Reports", "access": "write", "yesLasts": "session" }
+      ]
+    }
+  }
+}
+```
+
+Your approval lasts for the current session. If the permission prompt offers **always**, choose it to save an allow rule that you can delete in [`/permissions`](/docs/en/permissions#manage-permissions). What your approval allows depends on where the entry is:
+
+* **User settings, managed settings, or `--settings`**: reads, plus writes as with [`allowWrite`](#sandbox-filesystem-allowwrite)
+* **Project or local settings**: the access that commands would have without the entry
+
+Access to a listed path doesn't depend on your approval in these cases:
+
+* **Not blocked**: cases include Claude's [file tools](/docs/en/permissions#read-and-edit), [commands outside the sandbox](/docs/en/sandbox-reference#what-runs-outside-the-sandbox), and reads that an applied [`allowRead`](#sandbox-filesystem-allowread) entry at or inside the path allows
+* **Readable on Linux and WSL2**: the session's starting folder or an added [working directory](/docs/en/permissions#working-directories), if it's at or inside the path
+* **Still blocked after you approve**: access that [`denyRead`](#sandbox-filesystem-denyread) and [`denyWrite`](#sandbox-filesystem-denywrite) entries or `Read` and `Edit` deny rules block
+* **Blocked with no permission prompt**: cases include `claude -p` runs and entries from the [Enterprise Admin Console](https://claude.com/docs/third-party/claude-desktop/admin-console-claude-code) or [parent settings](/docs/en/managed-settings#let-an-embedding-host-add-policy)
 
 ### `sandbox.filesystem.allowManagedReadPathsOnly`
 
@@ -97395,7 +97505,13 @@ This leaves the filesystem open and [pre-allows](#sandbox-network-alloweddomains
 }
 ```
 
-With the layer off, Claude Code doesn't enforce `denyRead` entries, `credentials.files` `deny` entries, `mask` entries that fell back to `deny`, or the list of [locations hidden by default](/docs/en/sandbox-reference#credentials-hidden-by-default). `credentials.envVars` entries and applied `mask` entries keep working.
+With filesystem isolation off, Claude Code doesn't enforce the following limits:
+
+* `denyRead`, `denyWrite`, and [`ask`](#sandbox-filesystem-ask) entries
+* Deny entries in `credentials.files`, including `mask` entries that fell back to denying
+* The list of [locations hidden by default](/docs/en/sandbox-reference#credentials-hidden-by-default)
+
+`credentials.envVars` entries and applied `mask` entries keep working.
 
 ### `sandbox.ignoreViolations`
 
@@ -98032,11 +98148,13 @@ In-process tools such as `WebFetch` still follow their [permission rules](/docs/
 
 ### `sandbox.network.allowManagedDomainsOnly`
 
-Lock the network allowlist to what managed settings define. Claude Code then honors only `allowedDomains` and `WebFetch(domain:...)` allow rules from managed settings, ignores domains from user, project, local, and `--settings` settings, and blocks a non-allowed domain automatically instead of prompting.
+Lock the network allowlist to what managed settings define. The sandbox then honors only managed allow entries, such as `allowedDomains` and `WebFetch(domain:...)` allow rules, and blocks a non-allowed domain automatically.
+
+By default, the `WebFetch` tool doesn't read this key, so its own [permission rules](/docs/en/permissions#webfetch) still apply.
 
 * **Scope**: [`Managed`](#scopes)
 * **Type**: Boolean
-  * `true`: Claude Code honors only `allowedDomains` and `WebFetch(domain:...)` allow rules from managed settings and blocks a non-allowed domain instead of prompting
+  * `true`: the sandbox honors only managed allow entries and blocks a non-allowed domain automatically
   * `false`: domains from other settings files can merge into the allowlist
 * **Default**: `false`
 
@@ -104690,7 +104808,8 @@ The table lists each accessibility option, whether you set it as a flag, an envi
 | [`axScreenReader`](/docs/en/settings-reference#axscreenreader) | Setting | Screen reader mode for every session when `true`. |
 | [`CLAUDE_AX_STARTUP_QUIET_MS`](/docs/en/env-vars#variables) | Environment variable | How long Claude Code waits after the confirmation line before it draws the first prompt in screen reader mode. Requires Claude Code v2.1.217 or later. |
 | [`CLAUDE_AX_PREPARK_MS`](/docs/en/env-vars#variables) | Environment variable | When you set it, how many milliseconds Claude Code holds the terminal cursor at the start of the current line before writing a new or changed line in screen reader mode. Requires Claude Code v2.1.233 or later. |
-| [`CLAUDE_CODE_ACCESSIBILITY`](/docs/en/env-vars#variables) | Environment variable | A terminal cursor that stays visible for screen magnifiers such as macOS Zoom when you set it to `1`. The cursor follows the input caret and, on Claude Code v2.1.218 or later, the highlighted row in menus and panels such as `/config` and `/plugin`. |
+| [`CLAUDE_AX_ANNOUNCEMENT_HOLD_MS`](/docs/en/env-vars#variables) | Environment variable | How many milliseconds the screen stops updating after you approve a plan in screen reader mode, so your screen reader can announce the new permission mode. Requires Claude Code v2.1.288 or later. |
+| [`CLAUDE_CODE_ACCESSIBILITY`](/docs/en/env-vars#variables) | Environment variable | A terminal cursor that stays visible for screen magnifiers such as macOS Zoom when you set it to `1`. The cursor follows the input caret and the highlighted row in menus and panels such as `/config` and `/plugin`. |
 | [`prefersReducedMotion`](/docs/en/settings-reference#prefersreducedmotion) | Setting | Reduced or no spinners, shimmer, and other animations when `true`. |
 | [`theme`](/docs/en/settings-reference#theme) | Setting | The interface colors, including the colorblind-friendly `dark-daltonized` and `light-daltonized` themes. You can also pick one with [`/theme`](/docs/en/commands#all-commands). |
 | [`preferredNotifChannel`](/docs/en/settings-reference#preferrednotifchannel) | Setting | With the value `"terminal_bell"`, a terminal bell outside screen reader mode when Claude is waiting on you. |
@@ -108348,9 +108467,9 @@ Use the `matcher` pattern to target specific tools whenever possible. With a `'B
 
 Every hook callback receives three arguments:
 
-* **Input data:** a typed object containing event details. Each hook type has its own input shape. For example, `PreToolUseHookInput` includes `tool_name` and `tool_input`, while `NotificationHookInput` includes `message`. See the full type definitions in the [TypeScript](/docs/en/agent-sdk/typescript#hookinput) and [Python](/docs/en/agent-sdk/python#hookinput) SDK references.
+* **Input data:** a typed object containing event details, such as the tool's name and input for a `PreToolUse` hook. See the type definitions in the [TypeScript](/docs/en/agent-sdk/typescript#hookinput) and [Python](/docs/en/agent-sdk/python#hookinput) SDK references.
   * All hook inputs share `session_id`, `cwd`, and `hook_event_name`.
-  * `agent_id` and `agent_type` are populated when the hook fires inside a subagent. In TypeScript, these are on the base hook input and available to all hook types. In Python, they are optional fields on `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, and `PermissionRequest`, and required fields on `SubagentStart` and `SubagentStop`.
+  * Hooks on tool calls also receive `agent_id` and `agent_type` when they fire inside a subagent.
 * **Tool use ID** (`str | None` / `string | undefined`): correlates `PreToolUse` and `PostToolUse` events for the same tool call.
 * **Context:** in TypeScript, contains a `signal` property (`AbortSignal`) for cancellation. In Python, this argument is reserved for future use.
 
@@ -108500,9 +108619,11 @@ const redirectToSandbox: HookCallback = async (input, toolUseID, { signal }) => 
 
 > [!NOTE]
 >
-> Pair `updatedInput` with `permissionDecision: 'allow'` to auto-approve the modified input, or `permissionDecision: 'ask'` to show it to the user. If you omit `permissionDecision`, the modified input still applies and flows through the normal permission evaluation. With `'defer'`, `updatedInput` is ignored. Always return a new object rather than mutating the original `tool_input`.
+> To show the modified input to the user, pair `updatedInput` with `permissionDecision: 'ask'`. If you omit `permissionDecision`, the modified input still applies and flows through the normal permission evaluation.
+>
+> To change the plan in an `ExitPlanMode` call whose input has a `planFilePath` field, [write that file](/docs/en/hooks#exitplanmode).
 
-To confirm the redirect, set the prefix to a path you can write to, such as `./sandbox` or `/tmp/sandbox` (macOS doesn't allow creating a root-level `/sandbox` directory), then ask the agent to write a file: the Write tool's result in the message stream names the path with your sandbox prefix rather than the one Claude requested.
+To confirm the redirect, replace the `/sandbox` prefix with a path you can write to, such as `/tmp/sandbox`. Then ask the agent to write a file. The Write tool's result in the message stream names the path with your sandbox prefix.
 
 ### Add context and block a tool
 
@@ -108556,7 +108677,7 @@ To confirm the block, register the callback under `PreToolUse` with a `Write|Edi
 
 ### Auto-approve specific tools
 
-By default, the agent may prompt for permission before using certain tools. This example auto-approves read-only filesystem tools (Read, Glob, Grep) by returning `permissionDecision: 'allow'`, letting them run without user confirmation, apart from reads from [network paths](/docs/en/permissions#network-paths), while leaving all other tools subject to normal permission checks:
+This example returns `permissionDecision: 'allow'` so the Read, Glob, and Grep tools run without user confirmation, apart from reads from [network paths](/docs/en/permissions#network-paths). It leaves other tools to normal permission checks:
 
 ```python Python theme={null}
 async def auto_approve_read_only(input_data, tool_use_id, context):
@@ -108596,7 +108717,7 @@ const autoApproveReadOnly: HookCallback = async (input, toolUseID, { signal }) =
 
 ### Register multiple hooks
 
-When an event fires, the matching hooks run in parallel. For permission decisions, the most restrictive result applies. One hook's `deny` blocks the tool call. Because completion order is non-deterministic, write each hook to act independently rather than relying on another hook having run first.
+When an event fires, the matching hooks run in parallel and can finish in any order, so write each hook to act independently. For permission decisions, the [most restrictive result](/docs/en/hooks#pretooluse-decision-control) applies.
 
 The example below registers three independent checks, each with an [omitted matcher](/docs/en/hooks#matcher-patterns). The hook names in it, such as `audit_logger` in Python or `auditLogger` in TypeScript, stand in for callbacks you define:
 
@@ -108908,11 +109029,11 @@ When a `Notification` event fires, the hook posts the notification's `message`, 
 
 ### Hook not firing
 
+If your callback doesn't run, check the event name, the matcher, and the turn limit:
+
 * Verify the hook event name is correct and case-sensitive (`PreToolUse`, not `preToolUse`)
-* Check that your matcher pattern matches the tool name exactly
-* Ensure the hook is under the correct event type in `options.hooks`
-* For non-tool hooks that support matchers, like `Notification` and `SubagentStop`, matchers match against different fields, and `Stop` ignores matchers entirely (see [matcher patterns](/docs/en/hooks#matcher-patterns))
-* Hooks may not fire when the agent hits the [`max_turns`](/docs/en/agent-sdk/python#claudeagentoptions) limit
+* Check your matcher against the [value the event filters on](/docs/en/hooks#matcher-patterns), such as the tool name for `PreToolUse` or the agent type for `SubagentStop`
+* Check whether the agent hit the [`max_turns`](/docs/en/agent-sdk/python#claudeagentoptions) limit, because hooks may not fire then
 
 ### Matcher not filtering as expected
 
@@ -108954,8 +109075,9 @@ If your callback needs more time, set a higher `timeout` on its `HookMatcher`. I
 
 ### Tool blocked unexpectedly
 
-* Check all `PreToolUse` hooks for `permissionDecision: 'deny'` returns
-* Add logging to your hooks to see what `permissionDecisionReason` they're returning
+If a tool call is blocked and you don't know why, check what your hooks return and match:
+
+* Log the permission decision and reason that each `PreToolUse` hook returns, and look for `'deny'`
 * Verify matcher patterns aren't too broad: an empty matcher matches all tools
 * If the tool result says a hook `returned updatedInput that failed schema validation` or `returned updatedInput that the tool refused`, fix that hook's `updatedInput`. Include the unchanged `tool_input` fields, as in [Modify tool input](#modify-tool-input), because `updatedInput` replaces the whole input.
 
@@ -113554,9 +113676,10 @@ SdkBeta = Literal["context-1m-2025-08-07"]
 
 Use with the `betas` field in `ClaudeAgentOptions` to enable beta features.
 
-> [!WARNING]
->
-> On the Claude API, the `context-1m-2025-08-07` beta is retired for Claude Sonnet 4.5 and Claude Sonnet 4. If you still pass it with either model, requests that exceed the standard 200K-token context window return an error, so remove it from `betas`. To run a session with a 1M-token context window, set `model` to a model that [runs with the 1M window by default](/docs/en/model-config#extended-context), such as `claude-sonnet-5-5` or `claude-opus-5-5`. For a model that reaches 1M only through its `[1m]` variant, append the suffix to the model ID, as in `claude-opus-4-6[1m]`.
+To run a session with a [1M-token context window](/docs/en/model-config#extended-context), set the `model` field to one of the following:
+
+* A model that has that window by default, such as `claude-opus-5-5`. Its sessions [compact near 400K tokens](/docs/en/model-config#compaction-near-400k-on-a-1m-model) by default
+* The `[1m]` variant of a model that has one, such as `claude-opus-4-6[1m]`
 
 ### `McpSdkServerConfig`
 
@@ -115160,6 +115283,7 @@ The output takes one of the following shapes depending on what Claude read. Chec
     "truncated": bool,  # Whether the results were truncated at the 100-file limit
     "totalMatches": int | None,  # Optional total number of matching files before truncation; a lower bound when countIsComplete is False
     "countIsComplete": bool | None,  # Optional; whether totalMatches is exact
+    "stoppedByMessage": bool | None,  # True when a message sent to Claude stopped the search; requires Claude Code v2.1.354 or later
 }
 ```
 
@@ -115205,7 +115329,8 @@ The output takes one of the following shapes depending on what Claude read. Chec
     "totalLines": int | None,  # Optional total before head_limit and offset, in content mode
     "appliedLimit": int | None,  # Present when head_limit truncated the result
     "appliedOffset": int | None,  # Present when an offset was applied
-    "timedOut": bool | None,  # True when the search ran out of time, so results may be incomplete
+    "timedOut": bool | None,  # When True, the search stopped early, so results may be incomplete
+    "stoppedByMessage": bool | None,  # True when a message sent to Claude stopped the search; requires Claude Code v2.1.354 or later
 }
 ```
 
@@ -120687,6 +120812,7 @@ You can import the following exports from `/core`:
 * The same `query()`, `startup()`, `tool()`, `createSdkMcpServer()`, `resolveSettings()`, and `matchDeniedModels()` functions as the root entry
 * The alpha [`prewarm()`](#prewarm) function, in Agent SDK v0.3.314 or later
 * The [`getSessionInfo()`](#getsessioninfo) function, in Agent SDK v0.3.326 or later
+* The [alpha functions for session forks, Remote Control, and usage stats](#alpha-fork-remote-control-and-usage-functions), in Agent SDK v0.3.354 or later
 * The functions that rename, tag, archive, and delete sessions
 * The `AbortError` class, the runtime constants, and every type
 
@@ -121168,6 +121294,17 @@ function matchDeniedModels(
   deniedModels: readonly string[] | undefined
 ): Promise<{ denied: boolean[]; warnings: string[] }>;
 ```
+
+### Alpha functions for session forks, Remote Control, and usage stats
+
+The following alpha functions require Agent SDK v0.3.354 or later:
+
+| Function | Description |
+| :- | :- |
+| `copyTranscriptForFork()` | Copies a session's transcript for a [fork](/docs/en/agent-sdk/sessions#fork-to-explore-alternatives) into a writable stream that your application passes in. Use it in place of [`forkSession()`](#forksession) to keep each message's UUID |
+| `copySubagentsForFork()` | Copies subagent transcripts from a session to its fork |
+| `loadRemoteControlHost()` | Returns functions for serving local folders over [Remote Control](/docs/en/remote-control) from your application |
+| `readUsageStats()` | Counts sessions, messages, and tokens from local transcripts the way the [`/stats`](/docs/en/commands) command does |
 
 ## Types
 
@@ -122151,6 +122288,8 @@ type McpStdioServerConfig = {
   command: string;
   args?: string[];
   env?: Record<string, string>;
+  timeout?: number;
+  alwaysLoad?: boolean;
 };
 ```
 
@@ -122161,6 +122300,8 @@ type McpSSEServerConfig = {
   type: "sse";
   url: string;
   headers?: Record<string, string>;
+  timeout?: number;
+  alwaysLoad?: boolean;
 };
 ```
 
@@ -122171,6 +122312,8 @@ type McpHttpServerConfig = {
   type: "http";
   url: string;
   headers?: Record<string, string>;
+  timeout?: number;
+  alwaysLoad?: boolean;
 };
 ```
 
@@ -123536,6 +123679,10 @@ type SessionStartHookInput = BaseHookInput & {
   agent_type?: string;
   model?: string;
   session_title?: string;
+  seconds_since_last_response?: number;
+  context_tokens?: number;
+  prompt_cache_likely_expired?: boolean;
+  estimated_cache_write_usd?: number;
 };
 ```
 
@@ -124594,15 +124741,22 @@ Lists the scheduled cron jobs: durable jobs from `.claude/scheduled_tasks.json` 
 
 ```typescript theme={null}
 type ScheduleWakeupInput = {
-  delaySeconds?: number;
-  reason?: string;
-  prompt?: string;
+  delaySeconds?: number; // required unless stop is true
+  reason?: string; // required unless stop is true
+  prompt?: string; // required unless stop is true
   noop?: boolean;
   stop?: boolean;
 };
 ```
 
-Schedules a one-shot wake-up that fires the given prompt after a delay. This tool backs the self-paced `/loop` command. The runtime clamps `delaySeconds` to between 60 and 3600 seconds. The `delaySeconds`, `reason`, `prompt`, and `noop` fields are required unless `stop` is true. `noop: true` reports a wake-up where nothing changed. Setting `stop: true` cancels the pending wakeup and ends the self-paced `/loop`. The `stop` field requires Claude Code v2.1.202 or later. See the [ScheduleWakeup row in the tools reference](/docs/en/tools-reference).
+Schedules a one-shot wake-up that fires the given prompt after a delay. This tool backs the self-paced `/loop` command. The runtime clamps `delaySeconds` to between 60 and 3600 seconds.
+
+The Boolean fields do the following when `true`:
+
+* `noop`: reports a wake-up where nothing changed.
+* `stop`: cancels the pending wakeup and ends any self-paced `/loop`. Requires Claude Code v2.1.202 or later.
+
+See the [ScheduleWakeup row in the tools reference](/docs/en/tools-reference).
 
 ### RemoteTrigger
 
@@ -125207,6 +125361,7 @@ type GlobOutput = {
   numFiles: number;
   filenames: string[];
   truncated: boolean;
+  stoppedByMessage?: boolean; // true when a message sent to Claude stopped the search, so results may be incomplete; requires Claude Code v2.1.354 or later
   totalMatches?: number;
   countIsComplete?: boolean;
 };
@@ -125233,12 +125388,18 @@ type GrepOutput = {
   appliedLimit?: number;
   appliedOffset?: number;
   timedOut?: boolean;
+  stoppedByMessage?: boolean;
 };
 ```
 
 Returns search results. The shape varies by `mode`: file list, content with matches, or the number of matching lines per file. When the `multiline` input is `true` and the pattern can match a line break, `count` mode counts matches. In `count` mode, `numFiles` and `numMatches` are totals over the full result set. Before v2.1.208, a `head_limit` or `offset` that truncated the listed entries also truncated those totals.
 
-`totalFiles` requires Claude Code v2.1.208 or later and reports the total number of results before `head_limit` and `offset` pagination in `files_with_matches` mode. `totalLines` requires Claude Code v2.1.210 or later and reports the total number of lines before pagination in `content` mode. `timedOut` requires Claude Code v2.1.317 or later and is `true` when the search ran out of time, so results may be incomplete.
+The output can also include these fields:
+
+* `totalFiles`: the total number of results before pagination, in `files_with_matches` mode. Requires Claude Code v2.1.208 or later.
+* `totalLines`: the total number of lines before pagination, in `content` mode. Requires Claude Code v2.1.210 or later.
+* `timedOut`: when `true`, the search stopped early, so results may be incomplete. Requires Claude Code v2.1.317 or later.
+* `stoppedByMessage`: `true` when a message sent to Claude stopped the search. Requires Claude Code v2.1.354 or later.
 
 ### TaskStop
 
@@ -125588,6 +125749,7 @@ Returns the job ID, a human-readable schedule, and the next run time. `nextFireA
 ```typescript theme={null}
 type CronDeleteOutput = {
   id: string;
+  endedLoopWakeup?: true; // present when the deleted job was a wakeup, such as one that ScheduleWakeup set; requires Claude Code v2.1.321 or later
 };
 ```
 
@@ -125625,11 +125787,18 @@ type ScheduleWakeupOutput = {
   clampedDelaySeconds: number;
   wasClamped: boolean;
   stopped?: boolean;
+  outsideLoop?: boolean;
   cancelledWakeups?: number;
 };
 ```
 
-Returns when the wake-up will fire as an epoch millisecond timestamp, the delay actually used, and whether the requested delay was clamped. The `stopped` field is `true` when the call ended the loop with `stop: true`. It requires Claude Code v2.1.202 or later. The `cancelledWakeups` field counts how many pending wakeups a `stop: true` call cancelled. A value of 0 means nothing was pending, and a recurring `/loop` cron isn't cancelled by `stop: true`. It requires Claude Code v2.1.206 or later.
+Returns the wakeup's scheduled time as an epoch millisecond timestamp, the delay used, and whether the requested delay was clamped.
+
+The output can also include these fields:
+
+* `stopped`: true when the call used `stop: true` to cancel pending wakeups instead of scheduling one. Requires Claude Code v2.1.202 or later.
+* `outsideLoop`: when true, the call set or cancelled a wakeup that isn't part of a [`/loop`](/docs/en/scheduled-tasks#let-claude-choose-the-interval). Requires Claude Code v2.1.354 or later.
+* `cancelledWakeups`: how many pending wakeups a `stop: true` call cancelled. A value of 0 means nothing was pending, and a recurring `/loop` cron isn't cancelled by `stop: true`. Requires Claude Code v2.1.206 or later.
 
 ### RemoteTrigger
 
@@ -125798,6 +125967,7 @@ type ReadMcpResourceDirOutput = {
     name: string;
     mimeType?: string;
   }>;
+  leftOut?: number; // how many children a large listing omits; requires Claude Code v2.1.339 or later
   error?: string;
 };
 ```
@@ -125959,9 +126129,10 @@ Available beta features that can be enabled via the `betas` option. See [Beta he
 type SdkBeta = "context-1m-2025-08-07";
 ```
 
-> [!WARNING]
->
-> On the Claude API, the `context-1m-2025-08-07` beta is retired for Claude Sonnet 4.5 and Claude Sonnet 4. If you still pass it with either model, requests that exceed the standard 200K-token context window return an error, so remove it from `betas`. To run a session with a 1M-token context window, set `model` to a model that [runs with the 1M window by default](/docs/en/model-config#extended-context), such as `claude-sonnet-5-5` or `claude-opus-5-5`. For a model that reaches 1M only through its `[1m]` variant, append the suffix to the model ID, as in `claude-opus-4-6[1m]`.
+To run a session with a [1M-token context window](/docs/en/model-config#extended-context), set the `model` option to one of the following:
+
+* A model that has that window by default, such as `claude-opus-5-5`. Its sessions [compact near 400K tokens](/docs/en/model-config#compaction-near-400k-on-a-1m-model) by default
+* The `[1m]` variant of a model that has one, such as `claude-opus-4-6[1m]`
 
 ### `SlashCommand`
 
@@ -126132,6 +126303,7 @@ type AccountInfo = {
   subscriptionType?: string;
   tokenSource?: string;
   apiKeySource?: string;
+  apiProvider?: string; // API backend, such as "firstParty" or "bedrock"
 };
 ```
 
@@ -126389,6 +126561,8 @@ type SDKStatusMessage = {
   subtype: "status";
   status: "compacting" | null;
   permissionMode?: PermissionMode;
+  compact_result?: "success" | "failed";
+  compact_error?: string;
   uuid: UUID;
   session_id: string;
 };
@@ -127470,17 +127644,11 @@ Surface Claude's approval requests and clarifying questions to users, then retur
 
 While working on a task, Claude sometimes needs to check in with users. It might need permission before deleting files, or need to ask which database to use for a new project. Your application needs to surface these requests to users so Claude can continue with their input.
 
-Claude requests user input in two situations: when it needs **permission to use a tool** (like deleting files or running commands), and when it has **clarifying questions** (via the `AskUserQuestion` tool). Both trigger your `canUseTool` callback, which pauses execution until you return a response. This is different from normal conversation turns where Claude finishes and waits for your next message.
-
-For clarifying questions, Claude generates the questions and options. Your role is to present them to users and return their selections. You can't add your own questions to this flow; if you need to ask users something yourself, do that separately in your application logic.
-
-The callback can stay pending indefinitely. Execution remains paused until your callback returns. If a user might take longer to respond than your process can reasonably stay running, register a [`PreToolUse` hook](/docs/en/agent-sdk/hooks) that returns the [`defer` decision](/docs/en/hooks#defer-a-tool-call-for-later) instead of waiting in the callback, so the process can exit and resume later from the persisted session.
-
-This guide shows you how to detect each type of request and respond appropriately.
-
 ## Detect when Claude needs input
 
-Pass a `canUseTool` callback in your query options. The callback fires whenever Claude needs user input, receiving the tool name and input as arguments:
+To receive Claude's approval requests and questions, pass a `canUseTool` callback in your query options.
+
+This example registers a callback whose arguments include the tool name and input:
 
 ```python Python theme={null}
 from claude_agent_sdk import ClaudeAgentOptions
@@ -127506,10 +127674,11 @@ const handleToolRequest: CanUseTool = async (toolName, input, options) => {
 const options = { canUseTool: handleToolRequest };
 ```
 
-The callback fires in two cases:
+To tell requests apart, check the tool name that your callback receives, for example:
 
-1. **Tool needs approval**: Claude makes a call that the [permission flow](/docs/en/agent-sdk/permissions#how-permissions-are-evaluated) hasn't already approved or denied. Check `tool_name` for the tool (for example, `"Bash"`, `"Write"`).
-2. **Claude asks a question**: Claude calls the `AskUserQuestion` tool. Check if `tool_name == "AskUserQuestion"` to handle it differently. If you specify a `tools` array, include `AskUserQuestion` for this to work. For more information, see [Handle clarifying questions](#handle-clarifying-questions).
+* **A tool such as `"Bash"` or `"Write"`**: Claude made a call that the [permission flow](/docs/en/agent-sdk/permissions#how-permissions-are-evaluated) hasn't already approved or denied. See [Handle tool approval requests](#handle-tool-approval-requests).
+* **`"AskUserQuestion"`**: Claude is asking the user a question. See [Handle clarifying questions](#handle-clarifying-questions).
+* **`"SandboxNetworkAccess"`**: a [sandboxed command](/docs/en/sandboxing) needs network access. To see which host it needs, read the `host` field from the input argument.
 
 > [!WARNING]
 >
@@ -127517,7 +127686,9 @@ The callback fires in two cases:
 >
 > To check calls that run without your callback, such as file reads inside your [working directories](/docs/en/permissions#working-directories), use a [`PreToolUse` hook](/docs/en/agent-sdk/hooks), which can allow, deny, or modify them.
 
-You can also use the [`PermissionRequest` hook](/docs/en/agent-sdk/hooks#available-hooks) to send external notifications (Slack, email, push) when Claude is waiting for approval.
+A tool call that needs approval or an answer waits until your callback returns. If a user might take longer to respond than your process can reasonably stay running, register a [`PreToolUse` hook](/docs/en/agent-sdk/hooks) that returns the [`defer` decision](/docs/en/hooks#defer-a-tool-call-for-later) instead. Once the turn ends with the `tool_deferred` stop reason, the process can exit and resume later from the persisted session.
+
+To send external notifications when a tool call is waiting for approval, use the [`PermissionRequest` hook](/docs/en/agent-sdk/hooks#available-hooks).
 
 ## Handle tool approval requests
 
@@ -127863,10 +128034,6 @@ The `ask_user` and `askUser` helpers in the following snippets stand in for your
 
 When Claude needs more direction on a task with multiple valid approaches, it calls the `AskUserQuestion` tool. This triggers your `canUseTool` callback with `toolName` set to `AskUserQuestion`. The input contains Claude's questions as multiple-choice options, which you display to the user and return their selections.
 
-> [!TIP]
->
-> Clarifying questions are especially common in [`plan` mode](/docs/en/agent-sdk/permissions#plan-mode-plan), where Claude explores the codebase and asks questions before proposing a plan. This makes plan mode ideal for interactive workflows where you want Claude to gather requirements before making changes.
-
 The following steps show how to handle clarifying questions:
 
 **1. Pass a canUseTool callback**
@@ -127958,7 +128125,7 @@ See [Question format](#question-format) for full field descriptions.
 
 **4. Collect answers from the user**
 
-Present the questions to the user and collect their selections. How you do this depends on your application: a terminal prompt, a web form, a mobile dialog, etc.
+Present the questions to the user and collect their selections.
 
 **5. Return answers to Claude**
 
@@ -128098,9 +128265,7 @@ See the [complete example](#complete-example) below for a full implementation.
 
 ### Complete example
 
-Claude asks clarifying questions when it needs user input to proceed. For example, when asked to help decide on a tech stack for a mobile app, Claude might ask about cross-platform vs native, backend preferences, or target platforms. These questions help Claude make decisions that match the user's preferences rather than guessing.
-
-This example handles those questions in a terminal application. Here's what happens at each step:
+This example handles Claude's clarifying questions in a terminal application with the following steps:
 
 1. **Route the request**: The `canUseTool` callback checks if the tool name is `"AskUserQuestion"` and routes to a dedicated handler
 2. **Display questions**: The handler loops through the `questions` array and prints each question with numbered options
@@ -128268,6 +128433,7 @@ main();
 
 * **Subagents**: `AskUserQuestion` is not currently available in subagents spawned via the Agent tool
 * **Question limits**: each `AskUserQuestion` call supports 1-4 questions with 2-4 options each
+* **Your own questions**: Claude generates the questions and options. To ask users something yourself, ask from your application logic
 
 ## Other ways to get user input
 
@@ -128281,8 +128447,6 @@ Use [streaming input](/docs/en/agent-sdk/streaming-vs-single-mode) when you need
 * **Provide additional context**: add information Claude needs without waiting for it to ask
 * **Build chat interfaces**: let users send follow-up messages during long-running operations
 
-Streaming input is ideal for conversational UIs where users interact with the agent throughout execution, not just at approval checkpoints.
-
 ### Custom tools
 
 Use [custom tools](/docs/en/agent-sdk/custom-tools) when you need to:
@@ -128290,8 +128454,6 @@ Use [custom tools](/docs/en/agent-sdk/custom-tools) when you need to:
 * **Collect structured input**: build forms, wizards, or multi-step workflows that go beyond `AskUserQuestion`'s multiple-choice format
 * **Integrate external approval systems**: connect to existing ticketing, workflow, or approval platforms
 * **Implement domain-specific interactions**: create tools tailored to your application's needs, like code review interfaces or deployment checklists
-
-Custom tools give you full control over the interaction, but require more implementation work than using the built-in `canUseTool` callback.
 
 ## Related resources
 
@@ -131250,6 +131412,7 @@ Numeric variables such as timeouts, token budgets, and retry counts accept scien
 | `CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS` | Stall timeout in milliseconds for subagents. Also covers [workflow agents](/docs/en/workflows#when-an-agent-stalls-and-restarts) on Claude Code v2.1.286 or later. Default `600000` (10 minutes); if you raise `CLAUDE_STREAM_IDLE_TIMEOUT_MS` while the stream watchdog is on, the default rises with it, as [Handle slow or stalled API responses](/docs/en/agent-sdk/typescript#handle-slow-or-stalled-api-responses) describes |
 | `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` | Set the percentage (1-100) of the auto-compact window at which auto-compaction triggers. Lower values compact earlier in that window, and higher ones stop at its default threshold. It applies only in sessions that [compact before the model's context limit](/docs/en/model-config#context-window-and-auto-compaction). On [native 1M models](/docs/en/model-config#default-auto-compact-thresholds) outside cloud sessions, it makes the default window 1M. Applies to both main conversations and subagents |
 | `CLAUDE_AUTO_BACKGROUND_TASKS` | Set to `1` to force-enable automatic backgrounding of long-running agent tasks. When enabled, a [subagent](/docs/en/sub-agents#run-subagents-in-foreground-or-background) moves to the background after running for approximately two minutes. If Claude queued a tool call such as a file edit behind the subagent, the subagent finishes in the foreground before that call starts. Also enables [automatic backgrounding of long MCP tool calls](/docs/en/mcp#automatic-backgrounding-of-long-tool-calls) in non-interactive mode on Claude Code v2.1.212 or later |
+| `CLAUDE_AX_ANNOUNCEMENT_HOLD_MS` | In [screen reader mode](/docs/en/accessibility), how many milliseconds the screen stops updating after you approve a plan. Default `1000`. Claude Code caps the hold at `10000`. Ignored in [project and local settings](/docs/en/settings-reference#variables-claude-code-ignores-in-env). Requires Claude Code v2.1.288 or later |
 | `CLAUDE_AX_PREPARK_MS` | In [screen reader mode](/docs/en/accessibility), how many milliseconds Claude Code waits before it writes a new or changed line. Default `0`, so Claude Code doesn't wait. Before v2.1.287, the default was `50`. Claude Code caps the wait at `5000`. Ignored in [project and local settings](/docs/en/settings-reference#variables-claude-code-ignores-in-env). Requires Claude Code v2.1.233 or later |
 | `CLAUDE_AX_SCREEN_READER` | Set to `1` to render screen-reader friendly output: flat text without decorative borders or animations. Set to `0` to force screen-reader mode off even when [`axScreenReader`](/docs/en/settings-reference#axscreenreader) is `true`. The [`--ax-screen-reader`](/docs/en/cli-reference#cli-flags) flag takes precedence. Ignored in [project and local settings](/docs/en/settings-reference#variables-claude-code-ignores-in-env). Requires Claude Code v2.1.181 or later |
 | `CLAUDE_AX_STARTUP_QUIET_MS` | In [screen reader mode](/docs/en/accessibility), how many milliseconds Claude Code holds the first interface render after the startup confirmation line. Your screen reader can then speak the line in full before new output interrupts it. Default `3000`. Set `0` to render immediately. Claude Code caps the hold at `600000` (10 minutes). Your first keystroke ends the hold early. Ignored in [project and local settings](/docs/en/settings-reference#variables-claude-code-ignores-in-env). Requires Claude Code v2.1.217 or later |
@@ -131361,6 +131524,7 @@ Numeric variables such as timeouts, token budgets, and retry counts accept scien
 | `CLAUDE_CODE_DROP_UNAVAILABLE_DEFERRED_TOOL` | Set to `1` to drop a [deferred tool call](/docs/en/hooks#resume-when-a-deferred-tool-is-unavailable) whose tool isn't available when you resume with `-p`. Without this variable, the call stays pending and a prompt you send doesn't reach Claude. Requires Claude Code v2.1.319 or later |
 | `CLAUDE_CODE_EFFORT_LEVEL` | Set the effort level for supported models. Values: `low`, `medium`, `high`, `xhigh`, or `max`. Available levels depend on the model. Takes precedence over `--effort`, `/effort`, and the `modelSettings` and `effortLevel` settings. A [`maxEffortLevel`](/docs/en/settings-reference#maxeffortlevel) cap still applies. Set it to `auto` or `unset` to have Claude Code [send no effort level](/docs/en/model-config#send-no-effort-level), so that the API applies its own default for the model. See [Adjust effort level](/docs/en/model-config#adjust-effort-level) |
 | `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS` | Set to `1` to add [`session_state_changed`](/docs/en/agent-sdk/typescript#sdksessionstatechangedmessage) messages, which carry the session's state, to the message stream. Requires either the [Agent SDK](/docs/en/agent-sdk/overview) or `--print`, `--output-format stream-json`, and `--verbose` |
+| `CLAUDE_CODE_EMIT_STARTUP_TIMING` | Set to `1` to add a `startup_timing` object with per-phase startup durations to the first `init` message. Requires either the [Agent SDK](/docs/en/agent-sdk/overview) or `--print`, `--output-format stream-json`, and `--verbose`. Requires Claude Code v2.1.274 or later |
 | `CLAUDE_CODE_ENABLE_AUTO_MODE` | Accepted for compatibility with older releases and has no effect. Auto mode is available by default on every provider, including Amazon Bedrock, Google Cloud's Agent Platform, Microsoft Foundry, and signed-in [Claude apps gateway](/docs/en/claude-apps-gateway) sessions. In v2.1.158 through v2.1.206, setting this to `1` was required to make [auto mode](/docs/en/permission-modes#eliminate-prompts-with-auto-mode) available on those providers |
 | `CLAUDE_CODE_ENABLE_AWAY_SUMMARY` | Override [session recap](/docs/en/interactive-mode#session-recap) availability. Set to `0` to force recaps off regardless of the `/config` toggle. Set to `1` to force recaps on when [`awaySummaryEnabled`](/docs/en/settings-reference#awaysummaryenabled) is `false`. Takes precedence over the setting and `/config` toggle |
 | `CLAUDE_CODE_ENABLE_BACKGROUND_PLUGIN_REFRESH` | Set to `1` to refresh plugin state at turn boundaries in [non-interactive mode](/docs/en/headless) after a background install completes. Off by default because the refresh changes the system prompt mid-session, which invalidates [prompt caching](/docs/en/prompt-caching) for that turn |
@@ -132916,7 +133080,7 @@ To see how the event, the matcher, and the handler fit together, consider this `
 
 > [tab] macOS/Linux
 >
-> The `matcher` narrows to Bash tool calls and [Monitor commands](#match-monitor-commands), and the `if` condition narrows further to Bash subcommands matching `rm *`:
+> The matcher narrows to Bash tool calls and [Monitor commands](#match-monitor-commands), and the `if` condition narrows further to Bash subcommands matching `rm *`:
 >
 > ```json theme={null}
 > {
@@ -132938,7 +133102,9 @@ To see how the event, the matcher, and the handler fit together, consider this `
 > }
 > ```
 >
-> The script reads the JSON input from stdin, extracts the command, and returns a `permissionDecision` of `"deny"` if it contains `rm -rf`. Save it to `.claude/hooks/block-rm.sh` in your project and make it executable with `chmod +x .claude/hooks/block-rm.sh` so Claude Code can run it:
+> This script denies the call if the command contains `rm -rf`.
+>
+> Save it to `.claude/hooks/block-rm.sh` in your project:
 >
 > ```bash theme={null}
 > #!/bin/bash
@@ -132964,11 +133130,22 @@ To see how the event, the matcher, and the handler fit together, consider this `
 > fi
 > ```
 >
-> This script, like the other Bash examples on this page that parse JSON input, uses `jq`, so install `jq` and make sure it is on your `PATH` before trying them.
+> From a shell in your project directory, make the script executable so Claude Code can run it:
+>
+> ```bash theme={null}
+> chmod +x .claude/hooks/block-rm.sh
+> ```
+>
+> This script and the other Bash examples on this page that parse JSON input use `jq`, so install it and make sure it's on your `PATH` before trying them.
 
 > [tab] Windows (PowerShell)
 >
-> The matcher `Bash|PowerShell` covers the [PowerShell tool](#powershell) as well as Bash. A single `if` rule names one tool, so each tool gets its own handler: the first narrows to Bash subcommands matching `rm *`, the second to PowerShell commands matching `Remove-Item *`. Both run the same script through `powershell.exe`:
+> The matcher `Bash|PowerShell` covers the [PowerShell tool](#powershell) as well as Bash. A single `if` rule names one tool, so each tool gets its own handler:
+>
+> * **Bash**: narrows to subcommands matching `rm *`
+> * **PowerShell**: narrows to commands matching `Remove-Item *`
+>
+> Both handlers run the same script through `powershell.exe`:
 >
 > ```json theme={null}
 > {
@@ -133010,7 +133187,12 @@ To see how the event, the matcher, and the handler fit together, consider this `
 >
 > The `-NoProfile` flag skips loading your PowerShell profile so the hook starts fast, and `-ExecutionPolicy Bypass` lets PowerShell run the local script file.
 >
-> The script reads the JSON input from stdin, extracts the command, and returns a `permissionDecision` of `"deny"` if it contains `rm -rf` or `Remove-Item` followed by `-Recurse`. Save it to `.claude/hooks/block-rm.ps1` in your project:
+> The script denies the call if the command contains either of these patterns:
+>
+> * `rm -rf`
+> * `Remove-Item` followed by `-Recurse`
+>
+> Save this script to `.claude/hooks/block-rm.ps1` in your project:
 >
 > ```powershell theme={null}
 > # .claude/hooks/block-rm.ps1
@@ -133136,11 +133318,22 @@ Set these [HTTP hook allowlists](/docs/en/settings-reference#hook-and-skill-sett
 
 The `matcher` field filters when hooks fire. How a matcher is evaluated depends on the characters it contains:
 
-| Matcher value | Evaluated as | Example |
-| :- | :- | :- |
-| `"*"`, `""`, or omitted | Match all | fires on every occurrence of the event |
-| Only letters, digits, `_`, `-`, spaces, `,`, and `\|` | Exact string, or list of exact strings separated by `\|` or `,` with optional surrounding whitespace | `Bash` matches the Bash tool, and on `PreToolUse` and `PermissionRequest` also [Monitor commands](#match-monitor-commands); `Edit\|Write` and `Edit, Write` each match either tool exactly; `code-reviewer` matches only that agent type |
-| Contains any other character | JavaScript regular expression, unanchored | `^Notebook` matches any tool whose name starts with `Notebook`; `mcp__memory__.*` matches every tool from the `memory` server |
+| Matcher value | Evaluated as |
+| :- | :- |
+| `"*"`, `""`, or omitted | Match all, so the hook fires on every occurrence of the event |
+| Only letters, digits, `_`, `-`, spaces, `,`, and `\|` | Exact string, or list of exact strings separated by `\|` or `,` with optional surrounding whitespace |
+| Contains any other character | JavaScript regular expression, unanchored |
+
+These example matchers use exact strings:
+
+* `Bash` matches the Bash tool, and on PreToolUse and PermissionRequest also [Monitor commands](#match-monitor-commands)
+* `Edit|Write` and `Edit, Write` each match either tool exactly
+* `code-reviewer` matches only that agent type
+
+These example matchers are regular expressions:
+
+* `^Notebook` matches any tool whose name starts with `Notebook`
+* `mcp__memory__.*` matches every tool from the `memory` server
 
 A matcher on the regular-expression path is tested with JavaScript's `RegExp.prototype.test`, which succeeds on a match anywhere in the value. `Edit.*` matches both `Edit` and `NotebookEdit`; wrap the pattern in `^` and `$`, as in `^Edit$`, when you need a whole-string match.
 
@@ -133204,7 +133397,7 @@ For tool events, you can filter more narrowly by setting the [`if` field](#commo
 
 #### Match MCP tools
 
-[MCP](/docs/en/mcp) server tools appear as regular tools in tool events (`PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `PermissionDenied`), so you can match them the same way you match any other tool name.
+[MCP](/docs/en/mcp) server tools appear as regular tools in tool events such as `PreToolUse`, so you can match them the same way you match any other tool name.
 
 MCP tools follow the naming pattern `mcp__<server>__<tool>`, for example:
 
@@ -133255,8 +133448,14 @@ A [`PreToolUse`](#pretooluse) or [`PermissionRequest`](#permissionrequest) hook 
 
 A hook that runs for a Monitor command can deny it or have Claude Code ask you about it. To allow or rewrite the command, switch from a `Bash` matcher to one that includes Monitor:
 
-* **Matcher that includes Monitor**: with a matcher such as `Bash|Monitor` or `.*`, or with no matcher, the hook gets the Monitor call's own input, and `allow` and `updatedInput` apply. In [`if`](#common-fields), name Monitor, as in `Monitor(tail *)`, which matches by [the rules `Bash(tail *)` follows](#bash-if-matching). If its `if` names Bash, the hook still gets the Monitor call's input, but `allow` and `updatedInput` have no effect
-* **`Bash` matcher**: the hook gets a Bash call. In `if`, name Bash, as in `Bash(tail *)`. The hook doesn't run if its `if` names Monitor
+| Matcher | Tool named in [`if`](#common-fields) | What the hook gets | `allow` and `updatedInput` |
+| :- | :- | :- | :- |
+| Includes Monitor, such as `Bash\|Monitor` or `.*`, or omitted | Monitor, as in `Monitor(tail *)`, or no `if` field | The Monitor call's own input | Apply |
+| Includes Monitor, or omitted | Bash | The Monitor call's own input | No effect |
+| A `Bash` matcher without Monitor | Bash, as in `Bash(tail *)`, or no `if` field | A Bash call | No effect |
+| A `Bash` matcher without Monitor | Monitor | The hook doesn't run | n/a |
+
+A `Monitor(tail *)` condition follows [Bash command matching](#bash-if-matching).
 
 ### Hook handler fields
 
@@ -133411,7 +133610,7 @@ In addition to the [common fields](#common-fields), MCP tool hooks accept these 
 | `input` | no | Arguments passed to the tool. String values support `${path}` substitution from the hook's [JSON input](#hook-input-and-output), such as `"${tool_input.file_path}"` |
 | `onFailure` | no | `"continue"` or `"block"`. See [Block the action when a hook fails](#block-the-action-when-a-hook-fails) |
 
-This example calls the `security_scan` tool on the `my_server` MCP server after each `Write` or `Edit`, passing the edited file's path:
+This example calls the `security_scan` tool on the `my_server` MCP server after each Write or Edit tool call, passing the edited file's path:
 
 ```json theme={null}
 {
@@ -133490,7 +133689,7 @@ Prefer [exec form](#exec-form-and-shell-form) for any hook that references a pat
 
 > [tab] Project scripts
 >
-> This example uses `${CLAUDE_PROJECT_DIR}` to run a style checker from the project's `.claude/hooks/` directory after any `Write` or `Edit` tool call:
+> This example uses `${CLAUDE_PROJECT_DIR}` to run a style checker from the project's `.claude/hooks/` directory after any Write or Edit tool call:
 >
 > ```json theme={null}
 > {
@@ -133586,9 +133785,7 @@ If neither case is yours, check for [frontmatter that didn't parse](/docs/en/ski
 
 ### The `/hooks` menu
 
-Type `/hooks` in a terminal session to open a read-only browser for your configured hooks. The list labels each hook with where it comes from, such as user settings, project settings, local settings, a plugin, or the current session.
-
-Select a hook to see the full text of what it runs and where it's defined, such as the path of its settings file or the name of its plugin.
+Type `/hooks` in a terminal session to open a read-only browser for your configured hooks. Select a hook to see the full text of what it runs and where it's defined, such as the path of its settings file or the name of its plugin.
 
 To browse all hook events, including ones with no hooks configured, select `All events` at the end of the list.
 
@@ -133632,7 +133829,7 @@ Hook events receive these fields as JSON, in addition to event-specific fields d
 | `agent_id` | Unique identifier for the subagent or in-process teammate the hook fires in. |
 | `agent_type` | Agent name (for example, `"Explore"` or `"security-reviewer"`). Present when the session uses `--agent` or the hook fires inside a subagent. For subagents, the subagent's type takes precedence over the session's `--agent` value. See [SubagentStart](#subagentstart) for the values custom and plugin subagents report and how to write a matcher against a plugin-scoped name. |
 
-[`SessionStart`](#sessionstart-input) hooks can also receive a `model` field. [`PreModelSwitch`](#premodelswitch) and [`PostModelSwitch`](#postmodelswitch) hooks receive `from_model` and `to_model` instead, so use a PostModelSwitch hook to follow the model as it changes during a session.
+[SessionStart](#sessionstart-input) hooks can also receive a `model` field. [PreModelSwitch](#premodelswitch) and [PostModelSwitch](#postmodelswitch) hooks receive `from_model` and `to_model` instead, so use a PostModelSwitch hook to follow the model as it changes during a session.
 
 For example, a `PreToolUse` hook for a Bash command receives this on stdin:
 
@@ -133702,7 +133899,7 @@ Exit 0 means success, and is the intended exit code when you print JSON for stru
 
 If you see a parse or validation message under a `<hook name> hook failed` notice, use it to fix your output. For a hook that isn't [async](#how-async-hooks-execute), your stdout counts as [JSON output](#json-output) only when you print one JSON object, on one line or several, with nothing around it but whitespace. Claude Code reads any other stdout as plain text or a parse failure:
 
-* **Output that doesn't start with `{`, or that starts with `{` and doesn't end with `}`**: plain text. A JSON array and a quoted JSON string are plain text by this rule.
+* **Output that isn't wrapped in `{` and `}`**: plain text. A JSON array and a quoted JSON string are plain text by this rule.
 * **Two or more lines that each parse as JSON on their own, the first starting with `{` and the last ending with `}`**: plain text when no line is a JSON output object that sets a field. When one line is, the output is a parse failure, so print that object with nothing else on stdout.
 * **Anything else that starts with `{` and ends with `}` but isn't valid JSON**: a parse failure.
 
@@ -133744,7 +133941,7 @@ fi
 exit 0  # No decision: the normal permission flow applies
 ```
 
-With this script registered as a `PreToolUse` hook on `Bash`, a command that starts with `rm` is blocked, and Claude receives the hook's stderr as the tool's error, prefixed with the event name, the tool name, and the hook's command:
+When a PreToolUse hook on Bash runs this script and blocks `rm`, Claude receives the script's stderr as the tool's error, after the event name, tool name, and hook command:
 
 ```text theme={null}
 PreToolUse:Bash hook error: [${CLAUDE_PROJECT_DIR}/.claude/hooks/no-rm.sh]: Blocked: rm commands are not allowed
@@ -133754,7 +133951,7 @@ PreToolUse:Bash hook error: [${CLAUDE_PROJECT_DIR}/.claude/hooks/no-rm.sh]: Bloc
 
 If you see a `PreToolUse:<tool> hook failed` notice with your hook's stderr under it, your hook didn't stop the call.
 
-For example, a `PreToolUse` hook on `Bash` that prints `something broke` to stderr and exits with code 1 leaves this line under the `PreToolUse:Bash hook failed` notice:
+For example, if a PreToolUse hook on the Bash tool prints `something broke` to stderr and exits with code 1, you see this line under the `PreToolUse:Bash hook failed` notice:
 
 ```text theme={null}
 something broke
@@ -133778,13 +133975,19 @@ The first time a hook that enforces a policy runs, watch for the `hook failed` n
 
 #### Timeouts
 
-By default, a `command`, `http`, or `mcp_tool` hook can run for 600 seconds, a `prompt` hook for 30, and an `agent` hook for 60. To change a hook's limit, set its [`timeout`](#common-fields) field. These events have their own defaults:
+To change how long a hook can run, set its [`timeout`](#common-fields) field. The default depends on the hook type:
+
+* **Command, HTTP, and MCP tool hooks**: 600 seconds
+* **Prompt hooks**: 30 seconds
+* **Agent hooks**: 60 seconds
+
+These events have their own defaults:
 
 * [`UserPromptSubmit`](#userpromptsubmit), [`Interrupt`](#interrupt), [`PreModelSwitch`](#premodelswitch), and [`PostModelSwitch`](#postmodelswitch): 30 seconds
 * [`MessageDisplay`](#messagedisplay): 10 seconds
 * [`SessionEnd`](#sessionend-input): hooks share a 1.5-second budget
 
-When a `command`, `http`, or `mcp_tool` hook reaches its timeout, Claude Code cancels it and discards its output, unless it's a command hook running in the background with [`async: true`](#run-hooks-in-the-background). On most events, a timed-out hook renders no decision. On [`PreModelSwitch`](#premodelswitch), a hook canceled at its timeout blocks the model switch.
+When a command, HTTP, or MCP tool hook times out, Claude Code cancels it and discards its output, unless it's a command hook running in the background with [`async: true`](#run-hooks-in-the-background). On most events, a timed-out hook renders no decision. On [PreModelSwitch](#premodelswitch), a hook canceled at its timeout blocks the model switch.
 
 On `PreToolUse`, a timed-out `command`, `http`, or `mcp_tool` hook doesn't block the tool call, except for hooks [whose failure blocks the action](#block-the-action-when-a-hook-fails). The call continues through the normal [permission flow](/docs/en/permissions), so don't count on a stalled hook to act as a gate. To block the call when the hook times out, set [`onFailure: "block"`](#block-the-action-when-a-hook-fails). An [Agent SDK callback hook](/docs/en/agent-sdk/hooks) that exceeds its timeout [blocks the tool call](#pretooluse).
 
@@ -133904,8 +134107,14 @@ Before v2.1.309, the message read `blocking because Git Bash wasn't found and th
 A hook with this error ran in PowerShell, which prints a `command` that is only quoted strings, such as `"command": "\"C:\\Tools\\guard.exe\""`, instead of running it.
 
 * **To print text, such as JSON**: set `"shell": "powershell"`, and the hook exits 0
-* **To run a `.ps1`, `.cmd`, or `.bat` file, or a `.exe` whose path has a variable**: set `"shell": "powershell"` and put `&` before the quoted path. Leave `$HOME` as written, and spell environment variables as the [`check.ps1` example](#reference-scripts-by-path-in-powershell-hooks) spells `$env:CLAUDE_PROJECT_DIR`
-* **To run one `.exe` at a path without `$`**: remove the inner quotes from `command`, then apply the [fix for a hook that runs one `.exe`](#failed-hooks-on-windows-without-git-bash), writing `"args": []` if the program takes no arguments
+* **To run a `.ps1`, `.cmd`, or `.bat` file, or a `.exe` whose path has a variable**:
+  * Set `"shell": "powershell"`
+  * Put the `&` operator before the quoted path
+  * Write environment variables in the form `$env:CLAUDE_PROJECT_DIR`, as the [PowerShell path example](#reference-scripts-by-path-in-powershell-hooks) does
+  * Leave `$HOME` as written
+* **To run one `.exe` at a path without `$`**:
+  1. Remove the inner quotes from the `command` field
+  2. Apply the [fix for a hook that runs one `.exe`](#failed-hooks-on-windows-without-git-bash). If the program takes no arguments, write `"args": []`.
 * **To run a script written for Bash**: apply the [fix for a hook written for Bash](#failed-hooks-on-windows-without-git-bash)
 
 #### Exit code 2 behavior per event
@@ -134041,8 +134250,27 @@ jq -nc --arg seq "$seq" '{terminalSequence: $seq}'
 
 When Claude Code runs inside tmux or GNU screen, OSC sequences need the following to reach your terminal application:
 
-* **tmux 3.3 or later**: add `set -g allow-passthrough on` to `~/.tmux.conf`, then run `tmux source-file ~/.tmux.conf` from a shell. The option applies to every program in those panes, not only Claude Code. With `on`, only panes tmux is showing can send them. To let other panes in a session you're attached to send them too, use `all` in place of `on`, on tmux 3.4 or later.
 * **GNU screen**: keep Claude Code's window showing in screen, because sequences from a background window don't reach your terminal application
+* **tmux 3.3 or later**: turn on the `allow-passthrough` option
+
+To choose which panes can send sequences, set the tmux option to one of these values:
+
+* **`on`**: only panes that tmux is showing
+* **`all`**: also other panes in a session you're attached to. Requires tmux 3.4 or later.
+
+The option applies to every program in those panes.
+
+To use `on`, add this line to `~/.tmux.conf`:
+
+```text theme={null}
+set -g allow-passthrough on
+```
+
+Then reload the file from a shell:
+
+```bash theme={null}
+tmux source-file ~/.tmux.conf
+```
 
 #### Add context for Claude
 
@@ -134069,7 +134297,7 @@ Where the reminder appears depends on the event:
 
 When several hooks return `additionalContext` for the same event, Claude receives all of the values.
 
-If your string contains a `<system-reminder>` or `</system-reminder>` tag, Claude receives the string with that tag's `<` replaced by `&lt;`.
+If your string contains an opening or closing system reminder tag, Claude receives the tag escaped, such as `&lt;system-reminder>` for `<system-reminder>`.
 
 Use `additionalContext` for information Claude should know about the current state of your environment or the operation that just ran:
 
@@ -134190,7 +134418,7 @@ In addition to the [common input fields](#common-input-fields), SessionStart hoo
 
 | Field | Description |
 | :- | :- |
-| `source` | How the session started: `"startup"` for new sessions, `"resume"` for resumed sessions, `"clear"` after `/clear`, `"compact"` after compaction, or `"fork"` for a new session forked from an existing one |
+| `source` | How the session started, with the same values as the [matcher](#sessionstart): `"startup"`, `"resume"`, `"clear"`, `"compact"`, or `"fork"` |
 | `model` | The active model identifier. It can be omitted, for example after `/clear` or when a session is restored through conversation recovery, so check for the field before reading it |
 | `agent_type` | The agent name, present when you start Claude Code with `claude --agent <name>` |
 | `session_title` | The session's custom title, present when one is set, for example with `--name`, `/rename`, a hook's `sessionTitle` output, or the Agent SDK's `renameSession()`. A hook that emits `sessionTitle` can check this field first to avoid overwriting an existing custom title |
@@ -134608,7 +134836,13 @@ For a JSON response, use the [PreToolUse format](#pretooluse-decision-control). 
 
 When you type a skill's name in your terminal, a `Not run in /<name>` line reports a blocked command. A `Ran anyway in /<name>` line reports a command that ran after its hook failed or timed out.
 
-To give a reason for a block, write it to stderr when you exit 2. In JSON, put it in `permissionDecisionReason`, or in `reason` beside a top-level `decision`. While [Remote Control](/docs/en/remote-control) is connected, the hook still blocks, and neither you nor Claude sees the reason. Find it in the [debug log](#debug-hooks).
+You can give a reason for a block in these ways:
+
+* **Exit 2**: write the reason to stderr
+* **`permissionDecision`**: set the `permissionDecisionReason` field
+* **Top-level `decision`**: set the `reason` field
+
+While [Remote Control](/docs/en/remote-control) is connected, the hook still blocks, and you and Claude don't see the reason. Find it in the [debug log](#debug-hooks).
 
 ### MessageDisplay
 
@@ -134952,21 +135186,27 @@ Asks the user one to four multiple-choice questions.
 | Field | Type | Example | Description |
 | :- | :- | :- | :- |
 | `questions` | array | `[{"question": "Which framework?", "header": "Framework", "options": [{"label": "React", "description": "Component library"}, {"label": "Vue", "description": "Progressive framework"}], "multiSelect": false}]` | Questions to present, each with a `question` string, short `header`, `options` array, and optional `multiSelect` flag |
-| `answers` | object | `{"Which framework?": "React"}` | Optional. Maps question text to the selected option label. Multi-select answers join labels with commas. Claude doesn't set this field; supply it via `updatedInput` to answer programmatically |
+| `answers` | object | `{"Which framework?": "React"}` | Optional. Maps question text to the selected option label. Multi-select answers join labels with commas. To answer from your hook, [return this field in `updatedInput`](#allow-with-updatedinput) |
 
 ##### ExitPlanMode
 
-Presents a plan and asks the user to approve it before Claude leaves [plan mode](/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode). Claude writes the plan to a file on disk before calling the tool, so the literal `tool_input` from the model is typically empty. Claude Code injects the plan content and file path before passing the input to hooks.
+Presents a plan and asks the user to approve it before Claude leaves [plan mode](/docs/en/permission-modes#analyze-before-you-edit-with-plan-mode). Claude writes the plan to a file first, and your hook receives the file's content and path.
 
 | Field | Type | Example | Description |
 | :- | :- | :- | :- |
-| `plan` | string | `"## Refactor auth\n1. Extract..."` | Plan content in Markdown. Injected from the plan file on disk |
-| `planFilePath` | string | `"/Users/.../plans/refactor-auth.md"` | Path to the plan file. Injected |
+| `plan` | string | `"## Refactor auth\n1. Extract..."` | Plan content in Markdown |
+| `planFilePath` | string | `"/Users/.../plans/refactor-auth.md"` | Path to the plan file |
 | `allowedPrompts` | array | `[{"tool": "Bash", "prompt": "run tests"}]` | Deprecated. Claude Code accepts the field but ignores it |
 
-In `PostToolUse`, `tool_response` is an object with `plan` and `filePath` fields holding the approved plan, plus internal status flags. Read `tool_response.plan` for the plan content rather than re-reading the file from disk.
+You can work with the plan from a hook in these ways:
 
-When [`/plan` opens a sidebar](/docs/en/permission-modes#plan-in-a-sidebar), Claude carries out the plan without calling `ExitPlanMode`. If a hook in a settings file or a plugin's `hooks/hooks.json` has `ExitPlanMode` in its [`matcher`](#matcher-patterns) field when the session starts, `/plan` enters plan mode instead. Turn off the sidebar if you review plans another way, such as a skill's hook, a `*` matcher, or a permission rule on `ExitPlanMode`.
+* **Change the plan**: from a `PreToolUse` hook, write your changes to the file at `planFilePath`. If your hook's `tool_input` has that field, Claude Code re-reads the file after your hooks run and ignores the plan content and path in your `updatedInput`.
+* **Skip the approval prompt**: from a `PreToolUse` hook, [allow the call](#allow-with-updatedinput) and set `updatedInput` to the tool input that you received.
+* **Read the plan after the tool runs**: use a `PostToolUse` hook. The content is in `tool_response.plan`, and the path is in `tool_response.filePath`.
+
+When [`/plan` opens a sidebar](/docs/en/permission-modes#plan-in-a-sidebar), Claude carries out the plan without calling `ExitPlanMode`. If a hook in a settings file or a plugin's `hooks/hooks.json` names that tool in its [matcher](#matcher-patterns) when the session starts, `/plan` enters plan mode instead.
+
+[Turn off the sidebar](/docs/en/permission-modes#plan-in-a-sidebar) if you review plans another way, such as a skill's hook, a `*` matcher, or a permission rule on `ExitPlanMode`.
 
 #### PreToolUse decision control
 
@@ -134978,7 +135218,7 @@ To allow or rewrite a Monitor command, see [Match Monitor commands](#match-monit
 | :- | :- |
 | `permissionDecision` | `"allow"` skips the permission prompt, except for [actions no mode auto-approves](/docs/en/permission-modes#actions-no-mode-auto-approves) and [reads from network paths](/docs/en/permissions#network-paths). It doesn't skip approval for calls to [tools an Agent SDK app marks `always_ask`](/docs/en/agent-sdk/custom-tools#require-approval-for-specific-tools) either, unless the [permission mode approves the call](/docs/en/agent-sdk/typescript#permission-modes-that-can-approve-an-always_ask-call). `AskUserQuestion` and `ExitPlanMode` need [`updatedInput` paired with `"allow"`](#allow-with-updatedinput). For plan mode, see [Hook approvals in plan mode](/docs/en/permissions#hook-approvals-in-plan-mode). `"deny"` prevents the tool call. `"ask"` prompts the user to confirm. `"defer"` ends the turn so the tool can be resumed later, and requires [non-interactive mode](#defer-a-tool-call-for-later) with the `-p` flag. [Deny and ask rules](/docs/en/permissions#manage-permissions) are still evaluated regardless of what the hook returns |
 | `permissionDecisionReason` | For `"ask"`, can be shown to the user in the permission prompt. When Claude Code [denies the call](/docs/en/headless#turn-off-permission-prompts-in-unattended-runs) in a `-p` run where no one can answer that prompt, Claude reads the reason in the tool result instead. For `"deny"`, shown to Claude. For `"allow"` and `"defer"`, written to the [debug log](#debug-hooks) only |
-| `updatedInput` | Modifies the tool's input parameters before execution. Replaces the entire input object, so include unchanged fields alongside modified ones. Claude Code evaluates permission rules and a Bash command's [auto-background eligibility](/docs/en/tools-reference#foreground-commands-that-move-to-the-background) against the input your hook returns, not the input Claude sent. Combine with `"allow"` to auto-approve, or `"ask"` to show the modified input to the user. For `"defer"`, ignored. With no `permissionDecision`, [auto mode can deny the changed call](#pretooluse-updatedinput-in-auto-mode) |
+| `updatedInput` | Modifies the tool's input parameters before execution, with [a limit for `ExitPlanMode`](#exitplanmode). Replaces the entire input object, so include unchanged fields alongside modified ones. Claude Code evaluates permission rules against the input your hook returns. Combine with `"allow"` to auto-approve, or `"ask"` to show the modified input to the user. For `"defer"`, ignored. With no `permissionDecision`, [auto mode can deny the changed call](#pretooluse-updatedinput-in-auto-mode) |
 | `additionalContext` | String added to Claude's context alongside the tool result. See [Add context for Claude](#add-context-for-claude) |
 
 When multiple PreToolUse hooks return different decisions, precedence is `deny` > `defer` > `ask` > `allow`.
@@ -135003,7 +135243,15 @@ When a hook returns `"ask"`, the permission prompt displayed to the user include
 
 > [!NOTE]
 >
-> PreToolUse previously used top-level `decision` and `reason` fields, but these are deprecated for this event. Use `hookSpecificOutput.permissionDecision` and `hookSpecificOutput.permissionDecisionReason` instead. The deprecated values `"approve"` and `"block"` map to `"allow"` and `"deny"` respectively. Other events like PostToolUse and Stop continue to use top-level `decision` and `reason` as their current format.
+> The top-level `decision` and `reason` fields are deprecated for PreToolUse.
+>
+> Use these replacements inside `hookSpecificOutput`:
+>
+> | Deprecated | Replacement |
+> | :- | :- |
+> | `decision: "approve"` | `permissionDecision: "allow"` |
+> | `decision: "block"` | `permissionDecision: "deny"` |
+> | `reason` | `permissionDecisionReason` |
 
 #### PreToolUse `updatedInput` in auto mode
 
@@ -135013,12 +135261,12 @@ When your hook returns `updatedInput` with no `permissionDecision` in [auto mode
 a hook changed this call's input after auto mode reviewed it
 ```
 
-After a denial with this text, Claude can issue the changed call again so that the server reviews it. If Claude repeats the changed input exactly in its next response, your hook still runs:
+After a denial with this text, Claude can issue the changed call again so that the server reviews it. You can leave your hook as it is unless [Claude tells you in its reply that auto mode couldn't check the call](/docs/en/errors#hook-changed-input-after-review).
+
+If Claude repeats the changed input exactly in its next response, your hook still runs:
 
 * It can deny the call or send it to the permission prompt
 * Any `updatedInput` it returns is dropped, so what runs is what the server reviewed
-
-You don't need to change your hook for this denial unless [Claude tells you in its reply that auto mode couldn't check the call](/docs/en/errors#hook-changed-input-after-review).
 
 In the sessions that show this text, a [`command` hook](#command-hook-fields) in settings or a plugin's hooks file can change Bash, PowerShell, Monitor, Edit, Write, and NotebookEdit calls without this denial. The denial can still appear, such as when any hook changed an earlier call in the same Claude response or a Bash command asks to run outside the sandbox.
 
@@ -135035,15 +135283,15 @@ To stop a `SubagentHandback` call, return `"deny"`. Claude Code then tells the s
 
 `AskUserQuestion` and `ExitPlanMode` require user interaction. In [non-interactive mode](/docs/en/headless) with the `-p` flag, Claude Code offers them only when the run has a [permission host](/docs/en/headless#turn-off-permission-prompts-in-unattended-runs) to receive the prompt, such as an Agent SDK `canUseTool` callback.
 
-A `PreToolUse` hook satisfies that requirement when it does the following:
+To answer for the user, write a `PreToolUse` hook that does the following:
 
 1. Reads the tool's input from stdin
 2. Collects the answer through your own UI
 3. Returns `permissionDecision: "allow"` together with `updatedInput` that holds the answer, so the tool runs without prompting
 
-Returning `"allow"` alone is not sufficient for these tools.
+To answer [`AskUserQuestion`](#askuserquestion), return the original questions and add an `answers` object that maps each question's text to the chosen answer.
 
-For `AskUserQuestion`, echo back the original `questions` array and add an [`answers`](#askuserquestion) object mapping each question's text to the chosen answer. This output answers one question with `React`:
+This output answers one question with `React`:
 
 ```json theme={null}
 {
@@ -135065,7 +135313,7 @@ For `AskUserQuestion`, echo back the original `questions` array and add an [`ans
 }
 ```
 
-An MCP tool whose server marks it with [`_meta["anthropic/requiresUserInteraction"]`](/docs/en/mcp#require-approval-for-a-specific-tool) is stricter: a hook can't skip its approval prompt with `"allow"`, with or without `updatedInput`, because Claude Code can't confirm the hook collected the interaction the tool needs.
+If an MCP server marks a tool with [`_meta["anthropic/requiresUserInteraction"]`](/docs/en/mcp#require-approval-for-a-specific-tool), a hook that allows the call can't skip that tool's approval prompt, with or without `updatedInput`.
 
 #### Defer a tool call for later
 
@@ -135165,7 +135413,7 @@ Before v2.1.319, Claude Code answered a prompt without the tool's result and dro
 Runs when Claude Code is about to ask you for permission to use a tool. For a call that reaches a `--permission-prompt-tool` or the Agent SDK's [`canUseTool` callback](/docs/en/agent-sdk/permissions), the hooks run alongside your host, and whichever decides first applies.
 Use [PermissionRequest decision control](#permissionrequest-decision-control) to allow or deny on behalf of the user.
 
-In a `-p` run outside [`dontAsk` mode](/docs/en/permission-modes#allow-only-pre-approved-tools-with-dontask-mode) with neither a `--permission-prompt-tool` nor a `canUseTool` callback, nobody can answer a prompt. A call that would prompt you is denied there unless something approves it, such as a PermissionRequest hook.
+In a `-p` run outside [`dontAsk` mode](/docs/en/permission-modes#allow-only-pre-approved-tools-with-dontask-mode) with no [permission host](/docs/en/headless#turn-off-permission-prompts-in-unattended-runs), nobody can answer a permission prompt. A call that would prompt you is denied there unless something approves it, such as a PermissionRequest hook.
 
 Use this event when you need a signal the moment Claude asks for permission to use a tool. Claude Code runs a [Notification](#notification) hook with the `permission_prompt` type only after the prompt has waited about six seconds.
 
@@ -135236,24 +135484,32 @@ Claude Code doesn't read exit code 2 as a decision on this event. To grant or de
 
 #### Permission update entries
 
-The `updatedPermissions` output field and the [`permission_suggestions` input field](#permissionrequest-input) both use the same array of entry objects. Each entry has a `type` that determines its other fields, and a `destination` that controls where the change is written.
+To change permission rules, the permission mode, or working directories when your hook allows a request, return an array of entries in the `updatedPermissions` field. The [`permission_suggestions` input field](#permissionrequest-input) uses the same entries, so your hook can return one as is.
+
+An entry's `type` field determines its other fields:
 
 | `type` | Fields | Effect |
 | :- | :- | :- |
-| `addRules` | `rules`, `behavior`, `destination` | Adds permission rules. `rules` is an array of `{toolName, ruleContent?}` objects. Omit `ruleContent` to match the whole tool. `behavior` is `"allow"`, `"deny"`, or `"ask"` |
+| `addRules` | `rules`, `behavior`, `destination` | Adds permission rules. `behavior` is `"allow"`, `"deny"`, or `"ask"` |
 | `replaceRules` | `rules`, `behavior`, `destination` | Replaces all rules of the given `behavior` at the `destination` with the provided `rules` |
 | `removeRules` | `rules`, `behavior`, `destination` | Removes matching rules of the given `behavior` |
 | `setMode` | `mode`, `destination` | Changes the permission mode. Valid modes are `default`, `auto`, `acceptEdits`, `dontAsk`, `bypassPermissions`, `plan`, and `manual` as an alias for `default` |
 | `addDirectories` | `directories`, `destination` | Adds working directories. `directories` is an array of path strings |
 | `removeDirectories` | `directories`, `destination` | Removes working directories |
 
-In `rules`, for a [permission rule](/docs/en/permissions#permission-rule-syntax) written `Tool(specifier)`, `toolName` is the tool's name and `ruleContent` is the specifier:
+##### Write permission rules as objects
+
+In an entry's `rules` array, write each [permission rule](/docs/en/permissions#permission-rule-syntax) as an object.
+
+Put the tool's name in `toolName` and any specifier in `ruleContent`:
 
 * `Bash(npm test)`: `{ "toolName": "Bash", "ruleContent": "npm test" }`
 * `Bash` or `Bash(*)`: `{ "toolName": "Bash" }`, because both match the whole tool
-* `mcp__github__get_issue`: `{ "toolName": "mcp__github__get_issue" }`
+* `mcp__github__get_issue`: `{ "toolName": "mcp__github__get_issue" }`, because an allow rule for an [MCP tool](/docs/en/permissions#mcp) matches only when you omit `ruleContent`
 
-Leave `ruleContent` out of an allow rule for an [MCP tool](/docs/en/permissions#mcp). If you add it, the rule doesn't match any call.
+##### When a `setMode` entry is ignored
+
+In [Claude Desktop v5.1231.0](/docs/en/desktop#check-your-version) or later, Claude Code ignores a hook's `setMode` entry in local sessions and in SSH sessions to macOS or Linux. After your hook approves, [select a permission mode that Desktop lists](/docs/en/desktop#choose-a-permission-mode).
 
 > [!NOTE]
 >
@@ -135261,16 +135517,16 @@ Leave `ruleContent` out of an allow rule for an [MCP tool](/docs/en/permissions#
 >
 > `bypassPermissions` is never persisted as `defaultMode` regardless of `destination`.
 
-The `destination` field on every entry determines whether the change stays in memory or persists to a settings file.
+##### Choose where a permission update is saved
+
+Set the `destination` field on every entry to choose whether Claude Code saves the change to a settings file:
 
 | `destination` | Writes to |
 | :- | :- |
-| `session` | in-memory only, discarded when the session ends |
+| `session` | no settings file |
 | `localSettings` | `.claude/settings.local.json` |
 | `projectSettings` | `.claude/settings.json` |
 | `userSettings` | `~/.claude/settings.json` |
-
-A hook can echo one of the `permission_suggestions` it received as its own `updatedPermissions` output.
 
 ### PostToolUse
 
@@ -135280,14 +135536,17 @@ Matches on tool name, same values as PreToolUse.
 
 Match more broadly when the tool name isn't the right filter:
 
-* To run a hook after any tool completes successfully, omit the `matcher` or set it to `"*"`. Your hook can then discover what changed itself, for example by running `git status --porcelain`, which also lists untracked files that `git diff` misses. For tool calls that fail, add the same hook under [PostToolUseFailure](#posttoolusefailure).
+* To run a hook after any tool completes successfully, omit the `matcher` or set it to `"*"`. Your hook can then find what changed, for example by running `git status --porcelain`.
+* To cover tool calls that fail, add the same hook under [PostToolUseFailure](#posttoolusefailure).
 * To run a hook when a specific file changes on disk, whatever wrote it, use [FileChanged](#filechanged). Claude Code doesn't run a `PostToolUse` hook matching `Edit|Write` when a `Bash` command or a process outside Claude Code rewrites the same file.
 
 #### PostToolUse after an interrupt
 
 If a `PostToolUse` hook stops early after you send a message or interrupt during a tool call, check whether you pressed `Ctrl+Enter`, `Enter`, or `Esc`:
 
-* **`Ctrl+Enter`**: if pressing it [ends the turn](/docs/en/interactive-mode#when-claude-code-sends-what-you-queued) while a tool is running and the tool finishes, your `PostToolUse` hooks run on its result and have 10 seconds to finish. For these hooks, the key acts as `Esc` if you queued a `!` command ahead of your messages or background tasks are disabled, for example with [`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`](/docs/en/env-vars#variables).
+* **`Ctrl+Enter`**: if pressing it [ends the turn](/docs/en/interactive-mode#when-claude-code-sends-what-you-queued) while a tool is running and the tool finishes, your PostToolUse hooks run on its result and have 10 seconds to finish. For these hooks, the key acts as `Esc` in some cases, for example:
+  * You queued a `!` command ahead of your messages
+  * Background tasks are disabled, for example with [`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`](/docs/en/env-vars#variables)
 * **`Enter`**: a message you queue with `Enter` doesn't interrupt the turn, so the hooks keep their usual `timeout`.
 * **`Esc`**: you cancel the hooks at once, so send the message with `Enter` or `Ctrl+Enter` when the hooks have to run.
 
@@ -135997,7 +136256,7 @@ Runs when an interrupt ends Claude's turn in the main conversation, such as when
 
 Requires Claude Code v2.1.335 or later.
 
-This entry in `.claude/settings.json` uses [`jq`](https://jqlang.org/) to log interrupts whose [`source`](#interrupt-input) is `user`:
+This entry in `.claude/settings.json` uses [jq](https://jqlang.org/) to log interrupts whose [source](#interrupt-input) is `user`:
 
 ```json theme={null}
 {
@@ -136026,7 +136285,7 @@ In addition to the [common input fields](#common-input-fields), Interrupt hooks 
 | :- | :- | :- |
 | `source` | `user` | A person stops the turn, or the request doesn't say who sent it, such as an Agent SDK `interrupt()` call |
 | `source` | `session` | Claude in another session stops the turn |
-| `source` | `system` | A hook, plugin, permission check, or service stops the turn, such as a [`PermissionRequest` hook](#permissionrequest-decision-control) that sets `interrupt` to `true` |
+| `source` | `system` | A hook, plugin, permission check, or service stops the turn, such as a [PermissionRequest hook](#permissionrequest-decision-control) that sets `interrupt` to `true` |
 | `reason` | `stop` | `Esc`, `Ctrl+C`, or a stop request arrives while Claude works |
 | `reason` | `permission_denied` | A denial ends the turn, including `Esc` at a permission prompt |
 | `reason` | `rewind` | You rewind to an earlier message or edit your prompt after Claude declines it |
@@ -136546,7 +136805,7 @@ This example uses an exact-name matcher and also checks `to_model` from the hook
 
 > [tab] macOS/Linux
 >
-> The command reads `to_model` with `jq` and blocks the switch if `jq` can't read the input:
+> The command reads the `to_model` field with `jq` and blocks the switch if it can't read the input:
 >
 > ```json theme={null}
 > {
@@ -136624,12 +136883,24 @@ In addition to the [common input fields](#common-input-fields), PreModelSwitch h
 | `from_model` | string | Model ID the switch changes from |
 | `to_model` | string | Model ID the switch changes to. The matcher compares against this model's canonical name |
 | `requested_model` | string or `null` | The model the request named: an alias such as `opus`, a full model ID, or `null` when the request was for the default model |
-| `source` | string | Where the request came from: `"command"` for `/model <name>`, the Model setting in `/config`, or turning on fast mode; `"picker"` for a model picker; `"sdk"` for a `set_model` request, or a model change in an `apply_flag_settings` request, from an Agent SDK host or Remote Control |
+| `source` | string | Where the request came from |
 | `context_tokens` | number | Tokens the next request re-sends as its prompt: the input, cache read, cache creation, and output tokens of the last response in the main conversation, combined. `0` before the first response |
 | `prompt_cache_warm` | boolean | Whether the current model's prompt cache is likely still warm, meaning the switch forfeits it |
 | `cache_ttl` | string | [Prompt cache lifetime](/docs/en/prompt-caching#cache-lifetime) of the main conversation at the time of this switch: `"5m"` or `"1h"` |
-| `estimated_cache_write_usd` | number | Estimated cost in US dollars of writing `context_tokens` to the prompt cache on `to_model` at the `cache_ttl` rate, excluding the next response. The server may not need to re-cache the whole context, so treat it as an estimate |
-| `pricing` | string | How Claude Code priced `estimated_cache_write_usd`: `"configured"` at your organization's own rates when it has configured them, `"catalog"` at list price, or `"default"` when `to_model` has no known price and Claude Code assumed a default rate |
+| `estimated_cache_write_usd` | number | Estimated cost in US dollars of writing `context_tokens` to the new model's prompt cache at the `cache_ttl` rate, excluding the next response. The server may not need to re-cache the whole context, so treat it as an estimate |
+| `pricing` | string | Which rate `estimated_cache_write_usd` uses |
+
+The `source` field has one of these values:
+
+* **`"command"`**: a request such as the `/model <name>` command, the Model setting in `/config`, or turning on fast mode
+* **`"picker"`**: a model picker
+* **`"sdk"`**: a `set_model` request, or a model change in an `apply_flag_settings` request, from an Agent SDK host or Remote Control
+
+The `pricing` field has one of these values:
+
+* **`"configured"`**: your organization's own rates, when it has configured them
+* **`"catalog"`**: list price
+* **`"default"`**: an assumed default rate, when the new model has no known price
 
 This example shows the input for `/model opus` in a session running Sonnet 5:
 
@@ -137036,7 +137307,7 @@ This output changes the response shown under [ElicitationResult input](#elicitat
 }
 ```
 
-Your `content` replaces the user's whole `content` object, so include the fields you aren't changing. Return `action` along with it, because Claude Code ignores a `hookSpecificOutput` that has no `action`.
+Your `content` object replaces all the user's values, so include the fields you aren't changing. Return the `action` field along with it, because Claude Code ignores a `hookSpecificOutput` object without one.
 
 ElicitationResult hooks also run when the user declines or cancels, and your `action` replaces theirs. Check that the input's `action` is `accept` before you return `accept`, or your hook turns a declined request into an accepted one. This script makes the same change when the user accepted, keeps the other fields, and prints nothing otherwise:
 
@@ -137108,7 +137379,10 @@ Events that support `command`, `http`, and `mcp_tool` hooks but not `prompt` or 
 * `WorktreeCreate`
 * `WorktreeRemove`
 
-`Setup` supports only `command` hooks. `SessionStart` supports only `command` and `mcp_tool` hooks, and [MCP tool hook fields](#mcp-tool-hook-fields) describes when its `mcp_tool` hooks run.
+`Setup` and `SessionStart` support fewer hook types:
+
+* **`Setup`**: only `command` hooks
+* **`SessionStart`**: only `command` and `mcp_tool` hooks. [MCP tool hook fields](#mcp-tool-hook-fields) describes when its MCP tool hooks run.
 
 ### How prompt-based hooks work
 
@@ -137120,7 +137394,7 @@ Instead of executing a Bash command, prompt-based hooks:
 
 ### Prompt hook configuration
 
-Set `type` to `"prompt"` and provide a `prompt` string instead of a `command`. Use the `$ARGUMENTS` placeholder to inject the hook's JSON input data into your prompt text.
+To configure a prompt hook, set the `type` field to `"prompt"`.
 
 In a prompt or [agent hook](#agent-based-hooks), you can write the `prompt` as a rule about what to block or allow, such as "Block any Bash command that reads `.env` files", or as a condition that must hold, such as "All unit tests pass".
 
@@ -137224,7 +137498,7 @@ When an agent hook fires:
 
 ### Agent hook configuration
 
-Set `type` to `"agent"` and provide a `prompt` string, using `$ARGUMENTS` as a placeholder for the hook input JSON. The configuration fields are the same as [prompt hooks](#prompt-hook-configuration), except that agent hooks have their own [default timeout](#timeouts) and no `continueOnBlock` field.
+To configure an agent hook, set the `type` field to `"agent"`. In your prompt text, use `$ARGUMENTS` as a placeholder for the hook input JSON. The fields are the same as for [prompt hooks](#prompt-hook-configuration), except that agent hooks have their own [default timeout](#timeouts) and no `continueOnBlock` field.
 
 The response schema is `{ "ok": false, "reason": "..." }` to block the action and `{ "ok": true }` otherwise. On `ok: false`, Claude Code handles an agent hook the way it handles a [prompt hook with `continueOnBlock: true`](#response-schema) on the same event.
 
@@ -137430,7 +137704,7 @@ The example below shows a `settings.json` hook that runs a project script with t
 
 Hook execution details are written to the debug log file. Start Claude Code with `claude --debug-file <path>` to write the log to a known location, or run `claude --debug` and read the log at `~/.claude/debug/<session-id>.txt`. The `--debug` flag doesn't print to the terminal.
 
-For example, a `PostToolUse` hook on `Write` whose command prints `hook-ran` produces entries like:
+For example, a PostToolUse hook on the Write tool whose command prints `hook-ran` produces entries like these:
 
 ```text theme={null}
 2026-07-19T02:03:24.382Z [DEBUG] Hook output does not start with {, treating as plain text
@@ -141588,7 +141862,7 @@ In [auto mode](/docs/en/permission-modes#eliminate-prompts-with-auto-mode), `san
 
 For organizations that need centralized control, administrators deploy managed settings, which rank above user and project settings. A developer can still [change or add to some values](/docs/en/managed-settings#what-a-developer-can-change). Server-managed settings are a client-side control: [Security considerations](/docs/en/server-managed-settings#security-considerations) lists cases where a session doesn't apply them. [Deploy managed settings](/docs/en/managed-settings) covers the delivery mechanisms, precedence within the managed tier, and the [keys that only managed settings can set](/docs/en/managed-settings#managed-only-settings).
 
-One of those keys, [`allowManagedPermissionRulesOnly`](/docs/en/settings-reference#allowmanagedpermissionrulesonly), makes managed settings the only settings source of permission rules. Its entry lists every source Claude Code then ignores.
+Administrators can set the managed-only [`allowManagedPermissionRulesOnly`](/docs/en/settings-reference#allowmanagedpermissionrulesonly) key to limit which permission rules from developers' settings apply.
 
 `disableBypassPermissionsMode` is typically placed in managed settings to enforce organizational policy, but it works from any scope. A user can set it in their own settings to lock themselves out of bypass mode.
 
@@ -146577,6 +146851,7 @@ The following table lists the built-in tools and what each one does:
 | `Glob` | Finds files based on pattern matching. Absent by default on macOS, Linux, and WSL. See [Glob tool behavior](#glob-tool-behavior) |
 | `Grep` | Searches for patterns in file contents. Absent by default on macOS, Linux, and WSL. See [Grep tool behavior](#grep-tool-behavior) |
 | `ListAgents` | Lists the agents and sessions Claude can message with `SendMessage`. Backs the `/list-agents` command. See [which sessions Claude can reach](/docs/en/cross-session-messaging#see-which-sessions-claude-can-reach). Appears only in sessions where [cross-session messaging is enabled](/docs/en/cross-session-messaging#availability) |
+| `ListConnectors` | Lists installed [claude.ai connectors](/docs/en/mcp#use-mcp-servers-from-claude-ai). [Cloud sessions](/docs/en/claude-code-on-the-web) only |
 | `ListMcpResourcesTool` | Lists resources exposed by connected [MCP servers](/docs/en/mcp). Excludes [MCP Apps UI resources](/docs/en/mcp#reference-mcp-resources), which are pages for a host application to render |
 | `ListPlugins` | Lists the [plugins enabled for your claude.ai account](/docs/en/plugins/loading#synced-plugins). Requires a [cloud session](/docs/en/claude-code-on-the-web) or the [desktop app](/docs/en/desktop). Not available on [third-party providers](/docs/en/third-party-integrations) |
 | `ListSkills` | Lists the [skills enabled for your claude.ai account](/docs/en/skills#how-synced-skills-behave). Available in the same sessions as `ListPlugins` |
@@ -146589,10 +146864,12 @@ The following table lists the built-in tools and what each one does:
 | `PushNotification` | Sends a desktop notification from a local session, and a phone push with [Remote Control](/docs/en/remote-control) or in a [cloud session](/docs/en/claude-code-on-the-web). Push delivery runs through Anthropic-hosted infrastructure, which is not accessible from Amazon Bedrock, Claude Platform on AWS, Google Cloud's Agent Platform, or Microsoft Foundry |
 | `Read` | Reads the contents of files. In Manual mode, asks before reading most files outside your [working directories](/docs/en/permissions#working-directories). See [Read tool behavior](#read-tool-behavior) |
 | `ReadMcpResourceTool` | Reads a specific MCP resource by URI |
+| `ReadNotifications` | Reads [MCP events](/docs/en/mcp#mcp-events) and the notifications queued for a [cloud](/docs/en/claude-code-on-the-web) or [Remote Control](/docs/en/remote-control) session |
 | `RemoteTrigger` | Creates, updates, runs, and lists [cloud scheduled tasks](/docs/en/routines), formerly routines, on claude.ai. Backs the `/schedule` command. Creating, changing, or running a task needs permission on Claude Code v2.1.317 or later. The [`RemoteTrigger` input reference](/docs/en/agent-sdk/typescript#remotetrigger) documents its actions and the organization policies that remove the tool. Requires a Pro, Max, Ultra, Team, or Enterprise plan. Not available on Amazon Bedrock, Claude Platform on AWS, Google Cloud's Agent Platform, or Microsoft Foundry |
 | `REPL` | Runs the JavaScript that Claude writes in [Code Mode](/docs/en/code-mode). Available only when Code Mode is on. For how Claude Code checks the tool calls in that code, see [Permission checks](/docs/en/code-mode#permission-checks) |
 | `ReportFindings` | Reports code-review findings as a structured list, with a file, summary, and failure scenario per finding, so Claude Code can render them. Claude calls it when active code-review instructions tell it to. Claude can also give a finding an optional `category` slug, such as `correctness` or `test-coverage` |
 | `ScheduleWakeup` | Reschedules the next iteration of a [self-paced `/loop`](/docs/en/scheduled-tasks#let-claude-choose-the-interval). Claude calls this at the end of each iteration to pick when the next one runs, between one minute and one hour out. To end the loop instead, Claude calls it with `stop: true`, which cancels the pending wakeup. The pending wakeup appears in `session_crons` in [Stop hook input](/docs/en/hooks#stop-input) |
+| `SearchMcpRegistry` | Searches for claude.ai connectors by keyword. Cloud sessions only |
 | `SearchPlugins` | Searches your claude.ai plugin catalog. Available in the same sessions as `ListPlugins` |
 | `SearchSkills` | Searches claude.ai skills. Available in the same sessions as `ListPlugins` |
 | `SendFeedback` | Removed on December 7, 2026. Previously drafted feedback reports for you to review and send. See [SendFeedback tool behavior](#sendfeedback-tool-behavior) |
@@ -146601,6 +146878,7 @@ The following table lists the built-in tools and what each one does:
 | `ShareOnboardingGuide` | Uploads `ONBOARDING.md` and returns a share link teammates can open in Claude Code. Called from `/team-onboarding` after the guide is written. Available to claude.ai subscribers on Team and Enterprise plans |
 | `Skill` | Executes a [skill](/docs/en/skills#control-who-invokes-a-skill). Can ask for your approval before running a skill that sets `allowed-tools`, `disallowed-tools`, or `hooks`, or a [skill from an MCP server](/docs/en/mcp#approvals-for-mcp-skills) |
 | `SubagentHandback` | Delivers a subagent's final report to whichever conversation receives that subagent's result. Provided only in [auto mode](/docs/en/permission-modes#eliminate-prompts-with-auto-mode), to most subagents other than [forks](/docs/en/sub-agents#fork-the-current-conversation). The classifier reviews the report before it's delivered. Requires Claude Code v2.1.271 or later |
+| `SuggestConnectors` | Suggests connectors from `SearchMcpRegistry` results. Cloud sessions only |
 | `SuggestPluginInstall` | Shows a [card of suggested plugins](/docs/en/claude-code-on-the-web#plugin-suggestions-in-the-conversation) you can add. Available in the same sessions as `ListPlugins` |
 | `SuggestSkills` | Shows a card of claude.ai skills you can add. Available in the same sessions as `ListPlugins` |
 | `TaskCreate` | Creates a new task in the task list. Provided by default only on the models listed under [Task tool availability](#task-tool-availability), and on other models when you opt in |
@@ -147209,8 +147487,8 @@ The following table has fixes for a fetch that's blocked or denied, and for a pe
 | A fetch fails for a domain you allowed | The URL also has to pass the [WebFetch domain safety check](/docs/en/data-usage#webfetch-domain-safety-check), unless you turn the check off with [`skipWebFetchPreflight`](/docs/en/settings-reference#skipwebfetchpreflight). See [WebFetch domain safety check failed](/docs/en/errors#webfetch-domain-safety-check-failed). |
 | In auto mode, a fetch is blocked and you see no prompt | Add an allow rule for the domain. If the classifier blocked the fetch, you can also open `/permissions` in the terminal and [approve the fetch](/docs/en/auto-mode-config#review-denials) under the **Recently blocked** tab so Claude can retry. |
 | In `claude -p` or the Agent SDK, a fetch is denied | These runs [start in Manual mode](/docs/en/permission-modes#which-mode-a-non-interactive-run-starts-in), and a call that needs approval is denied. Add an allow rule or start in auto mode. |
-| A rule in your own settings file has no effect | If your organization sets [`allowManagedPermissionRulesOnly`](/docs/en/settings-reference#allowmanagedpermissionrulesonly), Claude Code ignores the rule. Ask your administrator to add it to managed settings. |
-| Prompts continue after you add the domain to the sandbox's [`allowedDomains`](/docs/en/settings-reference#sandbox-network-alloweddomains) | WebFetch doesn't read that list, so add a WebFetch allow rule |
+| A rule in your own settings file has no effect | If your organization sets [`allowManagedPermissionRulesOnly`](/docs/en/settings-reference#allowmanagedpermissionrulesonly), Claude Code ignores the rule for `WebFetch` calls. Ask your administrator to add it to managed settings. |
+| Permission prompts continue after you add the domain to the sandbox's [`allowedDomains`](/docs/en/settings-reference#sandbox-network-alloweddomains) | That list doesn't approve fetches, so add a WebFetch allow rule |
 | No prompt for a domain you didn't allow | Claude Code skips the prompt for a built-in set of preapproved documentation domains, and in `auto` and `bypassPermissions` modes. To require the prompt anyway, add an `ask` rule for the domain. Sandboxed Bash commands don't inherit the preapproved set. |
 | A claude.ai artifact link brings another prompt | See [Read an artifact shared with you](/docs/en/artifacts#read-an-artifact-shared-with-you) |
 

@@ -790,7 +790,12 @@ Every background session has a short ID you can use from the shell. The ID is pr
 
 ### List sessions as JSON
 
-`claude agents --json` prints active sessions as a JSON array and exits: every live session, plus background sessions that are still working or blocked even when their process has exited. Add `--all` to also include completed background sessions, and `--cwd <path>` to limit the list to sessions started under that directory.
+`claude agents --json` prints these sessions as a JSON array and exits:
+
+* Sessions with a running process. If you share `~/.claude` between several machines or containers, a running session [can be missing](https://code.claude.com/docs/en/claude-directory.md#cleaned-up-automatically).
+* Background sessions in the `working` or `blocked` state that have no running process.
+
+Add `--all` to also include completed background sessions, and `--cwd <path>` to limit the list to sessions started under that directory.
 
 Each entry describes one session:
 
