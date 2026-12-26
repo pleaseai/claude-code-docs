@@ -28006,6 +28006,12 @@ To include gitignored files like `.env` in new worktrees, create a [`.worktreein
 >
 > Session isolation requires [Git](https://git-scm.com/downloads). Most Macs include Git by default. Run `git --version` in Terminal to check; if it prints a version number, Git is installed. If you run into Git errors, ask Claude in [Cowork](https://claude.com/product/cowork) to help troubleshoot your setup.
 
+#### Where MCP servers start in a worktree session
+
+If you turn on **Worktree**, stdio [MCP servers](/docs/en/mcp) from `.mcp.json`, `~/.claude.json`, and plugins start in the main checkout. Some of these sessions start them in the worktree instead, such as an SSH session opened on a subfolder of the repository. Each server's `CLAUDE_PROJECT_DIR` variable points at the folder it starts in.
+
+To run the servers in a worktree, start the session from your terminal with [`claude --worktree`](/docs/en/worktrees#start-claude-in-a-worktree).
+
 ### Add or remove folders in a session
 
 Add folders before the session starts or while it runs:
@@ -28987,6 +28993,8 @@ In local sessions, Desktop and CLI read the same configuration files, so your se
 #### MCP servers from the Claude Desktop chat app
 
 The Desktop app loads MCP servers from `claude_desktop_config.json` into local Code tab sessions, alongside servers from `~/.claude.json` and `.mcp.json`. The servers from `claude_desktop_config.json` also load in a [WSL session](/docs/en/desktop-wsl), unless the session [lacks connectors](/docs/en/desktop-wsl#check-for-the-terminal-and-connectors). In a WSL session, those servers run on Windows. In an SSH session, most of them start on the remote machine: see [Plugins, connectors, and MCP servers from Desktop](/docs/en/desktop-ssh#plugins-connectors-and-mcp-servers-from-desktop).
+
+Desktop can run several copies of a server from `claude_desktop_config.json` at once, for example one for chat and another for Cowork and the Code tab. If your server uses a fixed port, a lock file, a data file, or background sync, make sure that several copies can run side by side.
 
 > [!NOTE]
 >
@@ -45029,7 +45037,7 @@ These example rules use `docs` as the [server name](#run-an-mcp-skill):
 
 Add the `allow` rule to user or managed settings. It works for servers you added at user or local scope and for managed servers, but not for connectors, `.mcp.json` servers, or plugin servers. `Skill(mcp__docs__*)` rules require Claude Code v2.1.331 or later.
 
-With `deny` rules, normal [resource reads](#use-mcp-resources) from the server are still allowed. To stop Claude from reading any server's resources, including allowed skills' supporting files, deny `ReadMcpResourceTool`.
+With `deny` rules, normal [resource reads](#use-mcp-resources) from the server are still allowed. To block those on every server, along with the supporting files of skills you allow, deny `ReadMcpResourceTool`.
 
 ### Security scanning for MCP skills
 
@@ -58194,7 +58202,14 @@ A worktree gets its own files and branch, but it shares the following with the m
 
 All of these apply whether you create the worktree with `--worktree` or with `git worktree add`.
 
-In a worktree session you start from the [desktop app](/docs/en/desktop#run-a-session-in-its-own-worktree), Claude Code reads project configuration such as settings, hooks, skills, agents, commands, and [`.mcp.json`](/docs/en/mcp#project-scope) servers from the main checkout's root. Hook commands run in that root, and `${CLAUDE_PROJECT_DIR}` points at it. To reach the files Claude is working on, read the worktree's path from the hook's [`cwd` input field](/docs/en/hooks#common-input-fields). `CLAUDE.md` files and `.claude/rules/` still load from the worktree.
+### Worktree sessions from the desktop app
+
+In a worktree session you start from the [desktop app](/docs/en/desktop#run-a-session-in-its-own-worktree), Claude Code uses both the main checkout and the worktree:
+
+* **The main checkout's root**: Claude Code reads project configuration such as settings, hooks, skills, agents, commands, and [`.mcp.json`](/docs/en/mcp#project-scope) servers from this folder. Hook commands run in it, and `${CLAUDE_PROJECT_DIR}` points at it. See [where MCP servers start](/docs/en/desktop#where-mcp-servers-start-in-a-worktree-session).
+* **The worktree**: `CLAUDE.md` files and `.claude/rules/` still load from this folder. In a hook, read the worktree's path from the [`cwd` input field](/docs/en/hooks#common-input-fields) to reach the files that Claude is working on.
+
+Some of these sessions read project configuration and run hook commands in the worktree instead, such as an SSH session opened on a subfolder of the repository. `${CLAUDE_PROJECT_DIR}` then points at the worktree.
 
 ## Manage worktrees manually
 
@@ -70751,7 +70766,7 @@ A `serverName` entry matches the user-assigned label exactly, with no wildcards.
 
 > [!WARNING]
 >
-> A `serverName` entry, in either list, is not a security control. The name is the label a user assigns when running `claude mcp add` or editing a config file, not the underlying server, so a user can call any server `github`. For claude.ai connectors the name is the display name returned by claude.ai, which can change. To enforce which servers actually run, add `serverCommand` or `serverUrl` entries.
+> A `serverName` entry, in either list, is not a security control. A user can name any server `github`. For claude.ai connectors, the entry matches the display name, which can change. To limit which servers can run, use `serverCommand` and `serverUrl` entries in a [managed allowlist](#restrict-the-allowlist-to-managed-settings-only).
 
 The `serverName` validation differs between the two lists:
 
@@ -70768,6 +70783,10 @@ A `serverCommand` entry holds the command and its arguments as one array, as in 
   * `["npx", "@modelcontextprotocol/server-filesystem", "."]`, which drops `-y`
   * `["npx", "-y", "@modelcontextprotocol/server-filesystem", ".", "--flag"]`, which adds an argument
 * **The `env` block isn't compared.** `["node", "server.js"]` matches a server that runs that command with any `env` values. Some environment variables change what `node` loads at startup. To set the `env` values yourself, define the server in [`managed-mcp.json`](#exclusive-control-with-managed-mcp-json).
+
+A `serverCommand` entry in `deniedMcpServers` blocks only the exact command it lists, so the same server still loads with a different command. To limit which servers can run, add each local server you allow to `allowedMcpServers` by command and each remote one by URL, then [restrict the allowlist to managed settings](#restrict-the-allowlist-to-managed-settings-only).
+
+Some servers [skip the allowlist check](#servers-that-skip-the-allowlist-check). The allowlist also doesn't filter claude.ai connectors in the desktop app's local and SSH sessions. In cloud sessions, a connector can have a different URL that your `serverUrl` entry doesn't match. See [How connectors reach Claude Code](/docs/en/mcp#how-connectors-reach-claude-code).
 
 #### How `serverUrl` entries match
 
@@ -71073,6 +71092,8 @@ This file adds two [`Read` deny rules](/docs/en/permissions#read-and-edit) and t
   "allowManagedPermissionRulesOnly": true
 }
 ```
+
+With `Read` rules alone, programs such as [scripts](/docs/en/permissions#what-read-and-edit-rules-cover) and [MCP servers](/docs/en/permissions#limit-file-access-through-mcp-servers) can still open the denied files. To limit which MCP servers your developers can run, [set a managed MCP allowlist](/docs/en/managed-mcp#restrict-the-allowlist-to-managed-settings-only).
 
 For a fuller example that shows the shape of more managed keys, including the login method, models, MCP servers, and marketplaces, see [An organization's managed settings](/docs/en/settings-example#an-organizations-managed-settings).
 
@@ -75613,6 +75634,14 @@ A `Read` deny rule also blocks the [Edit and Write tools](/docs/en/errors#file-i
 >
 > To add operating system limits on sandboxed shell commands, [enable the sandbox](/docs/en/sandboxing) and [turn off the unsandboxed retry](/docs/en/sandbox-setup#turn-off-the-retry-with-strict-sandbox-mode).
 
+#### Limit file access through MCP servers
+
+Read and Edit rules don't cover files that an [MCP server](/docs/en/mcp) opens itself. To limit which files Claude can reach through a server, use these controls:
+
+* **Deny MCP file tools**: add a deny rule for each one. For a tool named `read_file`, deny `mcp__*__read_file` to block it on every server. A rule that [names the server](#mcp) stops matching if someone renames the server.
+* **Deny resource reads**: a server can also offer files as [resources](/docs/en/mcp#use-mcp-resources). Deny `ReadMcpResourceTool`, which Claude uses to read them and the supporting files of MCP skills.
+* **Check the path in each call**: use a [PreToolUse command hook](/docs/en/hooks#match-mcp-tools) to block calls whose path resolves to one you've denied. Set `"onFailure": "block"` so that a [failed hook](/docs/en/hooks#block-the-action-when-a-hook-fails) blocks the call too. A call that reaches the file without naming it, such as a search of a whole folder, still runs.
+
 #### `Write(path)`, `Glob(path)`, and `Grep(path)` rules don't match
 
 Claude Code checks file permissions against `Edit(path)` and `Read(path)` rules. It accepts a rule with a path other than `*` for one of the tools below but doesn't match a read, search, or edit against it. A `Grep(docs/**)` deny rule doesn't stop Grep from searching `docs`. Write the `Edit` or `Read` rule in its place:
@@ -75958,7 +75987,7 @@ In background sessions on macOS, the session host requests access to protected f
 
 To make Claude's file tools refuse paths outside the working directories in every permission mode, including `bypassPermissions`, set one or both of these keys to `true`:
 
-* **[`permissions.blockReadsOutsideWorkingDirectories`](/docs/en/settings-reference#permissions-blockreadsoutsideworkingdirectories)**: the file tools refuse reads there, apart from files Claude Code itself needs.
+* **[`permissions.blockReadsOutsideWorkingDirectories`](/docs/en/settings-reference#permissions-blockreadsoutsideworkingdirectories)**: the file tools refuse reads there, apart from files Claude Code itself needs. The key doesn't limit which files [an MCP server opens](#limit-file-access-through-mcp-servers).
 * **[`permissions.blockWritesOutsideWorkingDirectories`](/docs/en/settings-reference#permissions-blockwritesoutsideworkingdirectories)**: the `Write`, `Edit`, and `NotebookEdit` tools refuse writes there, apart from some of Claude Code's own files such as plan files. The key doesn't limit shell commands, MCP tools, or the programs hooks run, so use [sandboxing](/docs/en/sandboxing) to limit where shell commands write. Requires Claude Code v2.1.314 or later.
 
 To keep one outside directory reachable while either key is `true`, [add it as a working directory](/docs/en/settings-reference#let-one-directory-through-the-read-or-write-block).
@@ -80713,7 +80742,7 @@ For how to write `--plugin-dir` and skills-directory plugins, see [Create plugin
 If a plugin in your repository's `.claude/skills/` doesn't load, check for these causes:
 
 * **In a subdirectory**: a plugin at the repository root doesn't load. Claude Code reads the `.claude/skills/` of the session's [primary working directory](/docs/en/permissions#working-directories) and, unlike plain skills and commands, doesn't [search parent directories](/docs/en/skills#discovery-from-parent-and-nested-directories) for plugins. Launch from the repository root instead, or [move the session there with `/cd`](/docs/en/permissions#move-the-session-to-another-directory) on v2.1.246 or later
-* **From the desktop app, in a worktree**: the plugin loads from the main checkout's `.claude/skills/` rather than the worktree's. See [What worktrees share with the main checkout](/docs/en/worktrees#what-worktrees-share-with-the-main-checkout)
+* **From the desktop app, in a worktree**: the plugin may load from the main checkout's `.claude/skills/` rather than the worktree's. See [Worktree sessions from the desktop app](/docs/en/worktrees#worktree-sessions-from-the-desktop-app)
 * **In a folder you haven't trusted**: the plugin loads only after you accept the [workspace trust dialog](/docs/en/permissions#what-runs-before-you-trust-a-folder) for that folder
 * **In an organization that manages Claude Code**: see [Skills-directory plugins blocked by managed settings](#skills-directory-plugins-blocked-by-managed-settings)
 
@@ -94744,7 +94773,10 @@ This example enforces a permission deny list, turns off `bypassPermissions` mode
 }
 ```
 
-The first deny rule matches `curl` [as Claude writes it](/docs/en/permissions#bash-rule-limits) and misses `sh -c 'curl …'`. For network enforcement that doesn't depend on the command text, add a [sandbox block with `allowManagedDomainsOnly`](/docs/en/sandbox-admin-config).
+These deny rules have limits:
+
+* **`Bash(curl *)`**: matches `curl` [as Claude writes it](/docs/en/permissions#bash-rule-limits) and misses `sh -c 'curl …'`. For network enforcement that doesn't depend on the command text, add a [sandbox block with `allowManagedDomainsOnly`](/docs/en/sandbox-admin-config).
+* **`Read` rules**: with these rules alone, programs such as [scripts](/docs/en/permissions#what-read-and-edit-rules-cover) and [MCP servers](/docs/en/permissions#limit-file-access-through-mcp-servers) can still open the denied files. To limit which MCP servers your developers can run, [set a managed MCP allowlist](/docs/en/managed-mcp#restrict-the-allowlist-to-managed-settings-only).
 
 Hooks use the same format as in `settings.json`.
 
@@ -141601,6 +141633,14 @@ A `Read` deny rule also blocks the [Edit and Write tools](/docs/en/errors#file-i
 >
 > To add operating system limits on sandboxed shell commands, [enable the sandbox](/docs/en/sandboxing) and [turn off the unsandboxed retry](/docs/en/sandbox-setup#turn-off-the-retry-with-strict-sandbox-mode).
 
+#### Limit file access through MCP servers
+
+Read and Edit rules don't cover files that an [MCP server](/docs/en/mcp) opens itself. To limit which files Claude can reach through a server, use these controls:
+
+* **Deny MCP file tools**: add a deny rule for each one. For a tool named `read_file`, deny `mcp__*__read_file` to block it on every server. A rule that [names the server](#mcp) stops matching if someone renames the server.
+* **Deny resource reads**: a server can also offer files as [resources](/docs/en/mcp#use-mcp-resources). Deny `ReadMcpResourceTool`, which Claude uses to read them and the supporting files of MCP skills.
+* **Check the path in each call**: use a [PreToolUse command hook](/docs/en/hooks#match-mcp-tools) to block calls whose path resolves to one you've denied. Set `"onFailure": "block"` so that a [failed hook](/docs/en/hooks#block-the-action-when-a-hook-fails) blocks the call too. A call that reaches the file without naming it, such as a search of a whole folder, still runs.
+
 #### `Write(path)`, `Glob(path)`, and `Grep(path)` rules don't match
 
 Claude Code checks file permissions against `Edit(path)` and `Read(path)` rules. It accepts a rule with a path other than `*` for one of the tools below but doesn't match a read, search, or edit against it. A `Grep(docs/**)` deny rule doesn't stop Grep from searching `docs`. Write the `Edit` or `Read` rule in its place:
@@ -141946,7 +141986,7 @@ In background sessions on macOS, the session host requests access to protected f
 
 To make Claude's file tools refuse paths outside the working directories in every permission mode, including `bypassPermissions`, set one or both of these keys to `true`:
 
-* **[`permissions.blockReadsOutsideWorkingDirectories`](/docs/en/settings-reference#permissions-blockreadsoutsideworkingdirectories)**: the file tools refuse reads there, apart from files Claude Code itself needs.
+* **[`permissions.blockReadsOutsideWorkingDirectories`](/docs/en/settings-reference#permissions-blockreadsoutsideworkingdirectories)**: the file tools refuse reads there, apart from files Claude Code itself needs. The key doesn't limit which files [an MCP server opens](#limit-file-access-through-mcp-servers).
 * **[`permissions.blockWritesOutsideWorkingDirectories`](/docs/en/settings-reference#permissions-blockwritesoutsideworkingdirectories)**: the `Write`, `Edit`, and `NotebookEdit` tools refuse writes there, apart from some of Claude Code's own files such as plan files. The key doesn't limit shell commands, MCP tools, or the programs hooks run, so use [sandboxing](/docs/en/sandboxing) to limit where shell commands write. Requires Claude Code v2.1.314 or later.
 
 To keep one outside directory reachable while either key is `true`, [add it as a working directory](/docs/en/settings-reference#let-one-directory-through-the-read-or-write-block).
