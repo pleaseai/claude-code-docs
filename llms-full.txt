@@ -204,7 +204,7 @@ Each teammate is a full, independent Claude Code session. You can message any te
 While you're viewing an in-process teammate, plain text and [skills](/docs/en/skills) go to that teammate, and built-in commands go to the lead's session, with these safeguards:
 
 * `/compact`, `/clear`, and `/rewind` act on the lead's conversation, so Claude Code asks you to confirm before running one of them from this view.
-* `/model` and `/fast` set the lead's model and fast mode, not the teammate's, so they don't run from this view. A notice tells you why.
+* `/model` and `/fast` set the lead's model and [fast mode](/docs/en/fast-mode#toggle-fast-mode-while-claude-is-working), so they don't run from this view.
 
 ### Assign and claim tasks
 
@@ -23436,7 +23436,10 @@ Transcripts and history are not encrypted at rest. OS file permissions are the o
 
 * Lower `cleanupPeriodDays` to shorten how long Claude Code keeps transcripts
 * Set [`desktopSessionCleanupPeriodDays`](/docs/en/settings-reference#desktopsessioncleanupperioddays) to give Claude Desktop and Cowork transcripts an age limit too
-* Set the [`CLAUDE_CODE_SKIP_PROMPT_HISTORY`](/docs/en/env-vars) environment variable to skip writing transcripts and prompt history in any mode. In non-interactive mode, you can instead pass `--no-session-persistence` alongside `-p`, or set `persistSession: false` in the TypeScript Agent SDK; the Python SDK has no equivalent option.
+* Skip writing transcripts with one of these options. With any of them, some session files are still saved to disk, such as [debug logs](#cleaned-up-automatically) while debug logging is on.
+  * **Interactive, `-p`, or Agent SDK session**: set the [`CLAUDE_CODE_SKIP_PROMPT_HISTORY`](/docs/en/env-vars) environment variable, which also skips prompt history
+  * **`-p` session**: pass the `--no-session-persistence` flag
+  * **TypeScript Agent SDK**: set the `persistSession` option to `false`
 * Use [permission rules](/docs/en/permissions) to deny reads of credential files
 
 ### Clear local data
@@ -44095,45 +44098,39 @@ Find customers who haven't made a purchase in 90 days
 
 ## Authenticate with remote MCP servers
 
-Many cloud-based MCP servers require authentication. Claude Code supports OAuth 2.0 for secure connections.
+To sign in to an HTTP or SSE server that uses OAuth 2.0, run `/mcp` [in an interactive session](#sign-in-to-an-mcp-server-from-a-session) or `claude mcp login <name>` [in your shell](#authenticate-from-the-command-line). For a `claude -p` or Agent SDK run, sign in on the same machine before you start the run. Some servers need [pre-configured credentials](#use-pre-configured-oauth-credentials) first, and you connect [some Anthropic-hosted connectors](#use-mcp-servers-from-claude-ai) on claude.ai instead.
 
 Claude Code marks a remote server as needing authentication when the server responds with `401 Unauthorized` or `403 Forbidden`. What Claude Code shows depends on the server:
 
 * For a server you haven't signed in to, either status code flags it in `/mcp` so you can complete the OAuth flow.
 * For a [claude.ai connector](#use-mcp-servers-from-claude-ai), a `401` caused by claude.ai rejecting your session token doesn't flag the connector, because re-authorizing the connector can't fix your login. Claude Code shows the [session-token-rejected state](/docs/en/errors#claude-ai-rejected-the-session-token) instead.
-* For a server whose `Authorization` header you configured, in `headers` or through a [`headersHelper`](#use-dynamic-headers-for-custom-authentication), a `401` or `403` while connecting doesn't flag the server, because the credential to fix is the one you configured. Claude Code reports the connection as failed instead. If you set that header from a `${VAR}` reference, check whether that variable is one Claude Code [reads as empty](#credential-variables-that-read-as-empty).
-* For a connector [delivered to a cloud session](#how-connectors-reach-claude-code), Claude Code doesn't run a sign-in flow, because the session's proxy authenticates to the connector with the authorization you granted in claude.ai. When a connector there needs authorizing again, reconnect it at [claude.ai/customize/connectors](https://claude.ai/customize/connectors) rather than from the session.
-
-When an OAuth server you already signed in to rejects your stored token with `401 Unauthorized`, Claude Code reconnects with or without a new token:
-
-* **Your stored login has a refresh token**: it refreshes the token, reconnects, and retries the request once. The server is flagged in `/mcp` only if that retry also fails.
-* **Your stored login has no refresh token**: it connects once without the token. If the server answers, its tools work while you're signed out, and the rejected token is deleted. If the server rejects that connection too, `/mcp` shows that the server needs authentication.
-
-To sign in again, run `/mcp`, select the server, and sign in from its menu.
-
-In a `claude -p` or Agent SDK run on macOS, a request that Claude Code sent while it couldn't read your stored token fails with a [stored-credentials error](/docs/en/errors#couldnt-read-the-stored-credentials-for-mcp-server).
-
-A custom server that returns a `WWW-Authenticate` header pointing to its authorization server gets the same automatic discovery as any other remote server.
+* For a server that rejects your configured `Authorization` header while connecting, you see a failed connection with no OAuth fallback. Try these fixes in your `headers` or [`headersHelper`](#use-dynamic-headers-for-custom-authentication) configuration:
+  * Check that the token is valid for the MCP endpoint
+  * If you set the header from a `${VAR}` reference, check whether Claude Code [reads that variable as empty](#credential-variables-that-read-as-empty)
+  * Remove the header to use the OAuth flow
+* For a connector [delivered to a cloud session](#how-connectors-reach-claude-code), reconnect it at [claude.ai/customize/connectors](https://claude.ai/customize/connectors) when it needs authorizing again. The session uses the authorization you granted in claude.ai.
 
 Claude Code also shows a startup notice when one or more configured servers need authentication, so you don't have to open `/mcp` to discover which servers need sign-in. The notice counts only servers you can sign in to from Claude Code. Before v2.1.218, it also counted [claude.ai connectors](#use-mcp-servers-from-claude-ai) that weren't connected in claude.ai, which you can connect only from claude.ai settings.
 
 The notice announces each server once and leaves it out of the count at later launches until that server has connected and needs sign-in again. `/mcp` still lists every server that needs sign-in.
 
-A `claude -p` or Agent SDK run has no `/mcp` panel, so Claude Code can't run the OAuth flow there. To use a server that needs authentication, complete the sign-in from an interactive session first: run `/mcp` in the session, or `claude mcp login <name>` in your shell. When a configured server needs authentication during a `claude -p` or Agent SDK run with [tool search](#scale-with-mcp-tool-search) enabled, Claude Code tells Claude that the server's tools are unavailable until you authorize it.
+### Sign in to an MCP server from a session
 
-If you configured `headers.Authorization` for the server and the server rejects that header, Claude Code reports the connection as failed instead of falling back to OAuth. Check that the token is valid for the MCP endpoint, or remove the header to use the OAuth flow.
+To add Sentry's MCP server and sign in to it with OAuth, follow these steps:
 
 **1. Add the server that requires authentication**
 
-If you already added the `sentry` server in the [MCP quickstart](/docs/en/mcp-quickstart#connect-a-server-that-requires-sign-in), skip this step: running `claude mcp add` again with the same server name at the same scope fails with `MCP server sentry already exists in local config`. Otherwise, run:
+If you already added the `sentry` server in the [MCP quickstart](/docs/en/mcp-quickstart#connect-a-server-that-requires-sign-in), skip this step. Adding the same name at the same scope again fails with `MCP server sentry already exists in local config`.
+
+In your shell, add the server:
 
 ```bash theme={null}
 claude mcp add --transport http sentry https://mcp.sentry.dev/mcp
 ```
 
-**2. Use the /mcp command within Claude Code**
+**2. Sign in from the /mcp menu**
 
-In Claude Code, use the command:
+At the Claude Code prompt, open your list of servers:
 
 ```text wrap theme={null}
 /mcp
@@ -44146,10 +44143,8 @@ Then follow the steps in your browser to log in.
 > Tips:
 >
 > * Authentication tokens are stored securely and refreshed automatically
-> * Use "Clear authentication" in the `/mcp` menu to revoke access
 > * If your browser doesn't open automatically, copy the provided URL and open it manually
 > * If the browser redirect fails with a connection error after authenticating, paste the full callback URL from your browser's address bar into the URL prompt that appears in Claude Code
-> * OAuth authentication works with HTTP servers
 
 ### Authenticate from the command line
 
@@ -44166,6 +44161,23 @@ To clear stored credentials later, run `claude mcp logout <name>`.
 ```bash theme={null}
 claude mcp login sentry --no-browser
 ```
+
+### Sign in again after a server rejects your token
+
+To sign in again to an OAuth server, run `/mcp`, select the server, and sign in from its menu.
+
+When a server rejects your stored token with `401 Unauthorized`, Claude Code tries once more:
+
+* **Your stored login has a refresh token**: Claude Code refreshes the token, reconnects, and retries the request once.
+* **Your stored login has no refresh token**: Claude Code connects once without the token. If the server answers, its tools work while you're signed out, and the rejected token is deleted.
+
+If the server rejects that attempt too, `/mcp` shows that the server needs authentication.
+
+### Sign out of an MCP server
+
+To sign out of a server, select it in `/mcp`, then select the **Clear authentication** option. Claude Code deletes the server's stored tokens. If the authorization server supports revocation, Claude Code also asks it to revoke them. If the service you signed in to lists the apps connected to your account, remove Claude Code there too.
+
+To sign out of a claude.ai connector, disconnect it at [claude.ai/customize/connectors](https://claude.ai/customize/connectors).
 
 ### Use a fixed OAuth callback port
 
@@ -44273,6 +44285,8 @@ Set `authServerMetadataUrl` in the `oauth` object of your server's config in `.m
 ```
 
 The URL must use `https://`. The metadata URL's `scopes_supported` overrides the scopes the upstream server advertises.
+
+A custom server that returns a `WWW-Authenticate` header pointing to its authorization server gets the same automatic discovery as any other remote server.
 
 ### Restrict OAuth scopes
 
@@ -48912,7 +48926,7 @@ The saved mode comes from a choice you made in your own terminal. If `claude rem
 
 Your local Claude Code session makes outbound HTTPS requests only and never opens inbound ports on your machine. When you start Remote Control, it registers with the Anthropic API and polls for work. When you connect from another device, the server routes messages between the web or mobile client and your local session over a streaming connection.
 
-All traffic travels through the Anthropic API over TLS, the same transport security as any Claude Code session. The connection uses multiple short-lived credentials, each scoped to a single purpose and expiring independently.
+Messages on that connection travel through the Anthropic API over TLS, the same transport security as any Claude Code session. The connection uses multiple short-lived credentials, each scoped to a single purpose and expiring independently.
 
 While Remote Control is connected, the session transcript, including your messages, Claude's responses, and tool activity, is stored on Anthropic servers. The stored transcript keeps the conversation in sync across your devices and lets the session reconnect after a network drop. Execution and filesystem access stay on your machine, and stored transcripts are retained under the [Data usage](/docs/en/data-usage) policy.
 
@@ -50600,8 +50614,8 @@ The location, retention, and write behavior are configurable:
 | Change the 30-day retention | [`cleanupPeriodDays`](/docs/en/settings-reference#cleanupperioddays) | `settings.json` |
 | Set an age limit for [Claude Desktop and Cowork transcripts](/docs/en/claude-directory#cleaned-up-automatically) | [`desktopSessionCleanupPeriodDays`](/docs/en/settings-reference#desktopsessioncleanupperioddays) | User settings, managed settings, or `--settings` |
 | Limit how large a `-p` or Agent SDK session's transcript file grows | [`CLAUDE_CODE_TRANSCRIPT_LOCAL_GC`](/docs/en/env-vars) | Environment variable |
-| Suppress transcript writes in all modes | [`CLAUDE_CODE_SKIP_PROMPT_HISTORY`](/docs/en/env-vars) | Environment variable |
-| Suppress writes for one non-interactive run | [`--no-session-persistence`](/docs/en/cli-reference) | CLI flag with `claude -p` |
+| Suppress transcript writes in interactive, `-p`, and Agent SDK sessions | [`CLAUDE_CODE_SKIP_PROMPT_HISTORY`](/docs/en/env-vars) | Environment variable |
+| Suppress transcript writes for one non-interactive run | [`--no-session-persistence`](/docs/en/cli-reference) | CLI flag with `claude -p` |
 
 ### Delete session data
 
@@ -53839,7 +53853,7 @@ Use these keys to interact with the panel:
 With a fork's or subagent's transcript open, follow-up messages and [skills](/docs/en/skills) go to that agent. On Claude Code v2.1.314 or later, [`/btw`](/docs/en/interactive-mode#ask-btw-about-a-subagent) answers from the open transcript. Other built-in commands go to your main conversation, with these safeguards:
 
 * `/compact`, `/clear`, and `/rewind` act on the main conversation, so Claude Code asks you to confirm before running one of them from this view.
-* `/model` and `/fast` set the main conversation's model and fast mode, not the viewed agent's, so they don't run from this view.
+* `/model` and `/fast` set the main conversation's model and fast mode, so they don't run from this view.
 
 To have the viewed agent read your message before the work it's waiting on finishes, send it with [`Ctrl+Enter` or `Ctrl+X Ctrl+S`](/docs/en/keybindings#chat-actions). Any shell command or subagent the agent is waiting on that can move to the [background](/docs/en/tools-reference#background-commands) moves there and keeps running. When the agent is writing a response, or waiting on work that can't move to the background, it keeps going and reads your message once that finishes. Requires Claude Code v2.1.286 or later.
 
@@ -55327,7 +55341,7 @@ Before v2.1.211, waking the machine from sleep could cause two sessions to renew
 
 On macOS, Claude Code saves credentials to the login Keychain. When the Keychain rejects the write, such as when it's locked in an SSH session or its password is out of sync with your account password, Claude Code saves your login to the plaintext `~/.claude/.credentials.json` file instead. A Console login that creates an API key fails until the Keychain is writable again.
 
-To make the Keychain writable again and move your login back into the encrypted Keychain:
+To make the Keychain writable again and move your login back into the encrypted Keychain, follow these steps:
 
 **1. Check Keychain access**
 
@@ -55338,6 +55352,8 @@ In the shell you run Claude Code from, run `claude doctor` and look for a warnin
 * **A warning with another fix**: go on to the next step
 
 **2. Unlock the Keychain**
+
+Run this command to unlock the login Keychain:
 
 ```bash theme={null}
 security unlock-keychain ~/Library/Keychains/login.keychain-db
@@ -55351,7 +55367,11 @@ Open Keychain Access, select the `login` keychain, and choose **Edit > Change Pa
 
 **4. Log out and back in**
 
-Once the Keychain is writable again, Claude Code moves the credentials back the next time it writes a credential. To force it now, run `/logout` and then `/login`. Logging out removes all stored credentials, including the plaintext file's contents, saved MCP server logins, and plugin sensitive values, so expect to re-authorize MCP servers and re-enter plugin secrets afterwards. Logging in again stores your login in the Keychain.
+> [!WARNING]
+>
+> When you log out, Claude Code removes credentials such as your login, saved MCP server logins, and plugin secrets from both the Keychain and the plaintext file.
+
+Once the Keychain is writable again, run `/logout`, then run `claude` and log in again to store your login in the Keychain. Afterward, re-authorize your MCP servers and re-enter plugin secrets.
 
 #### Login fails on a network home directory
 
@@ -77369,7 +77389,7 @@ When you uninstall the plugin's only remaining installation, Claude Code deletes
 
 In these cases, you see `keptData: true` with `--json`, or `· data preserved` if `/plugin` asked about the data. Unless you chose to keep the data, `keptData: true` and `· data preserved` require Claude Code v2.1.281 or later. The `savedKept` field requires Claude Code v2.1.282 or later.
 
-When Claude Code deletes the options and secrets, it also deletes the files that v2.1.326 or later extracted into `~/.claude/plugins/mcpb/` from the plugin's [MCP bundles](/docs/en/plugins/components#include-a-packaged-mcpb-server). It keeps them while another plugin uses an identical bundle. Any extracted files you still find there are [cleaned up automatically](/docs/en/claude-directory#cleaned-up-automatically) once no session has used them for the `cleanupPeriodDays` period.
+When Claude Code deletes the options and secrets, it also deletes the files that v2.1.326 or later extracted into `~/.claude/plugins/mcpb/` from the plugin's [MCP bundles](/docs/en/plugins/components#include-a-packaged-mcpb-server). It keeps them while another plugin uses an identical bundle. Any extracted files you still find there are [cleaned up automatically](/docs/en/claude-directory#cleaned-up-automatically) once no session has used them for the `cleanupPeriodDays` period. For the plugin's MCP sign-ins, see [Remove a plugin you no longer trust](/docs/en/plugins/security#remove-a-plugin-you-no-longer-trust).
 
 ### plugin enable
 
@@ -88767,10 +88787,13 @@ After you install a plugin, run `claude plugin details <plugin name>` in your sh
 
 ### Remove a plugin you no longer trust
 
-In your shell, run [`claude plugin uninstall <plugin>`](/docs/en/plugins/cli-reference#plugin-uninstall) with the `--scope` you installed it at. Add `--prune` to also remove auto-installed [dependencies](/docs/en/plugins/dependencies) that no remaining plugin needs. Then restart any open sessions, which still run the plugin, and check what the uninstall removed and what it left:
+In your shell, run [`claude plugin uninstall <plugin>`](/docs/en/plugins/cli-reference#plugin-uninstall) with the `--scope` you installed it at. Add `--prune` to also remove auto-installed [dependencies](/docs/en/plugins/dependencies) that no remaining plugin needs. Then restart any open sessions, which still run the plugin.
+
+Check what the uninstall removed and what it left:
 
 * **Persistent data**: by default, uninstalling the plugin's only remaining installation also deletes its persistent data directory. For `--keep-data` and the other cases where it's kept, see [plugin uninstall](/docs/en/plugins/cli-reference#plugin-uninstall).
 * **Cached files**: the plugin's files stay on disk under `~/.claude/plugins/cache/` for at least 14 days before a [background sweep removes them](/docs/en/plugins/loading#cleanup-of-previous-versions). After you uninstall your last plugin, orphaned directories stay until you install another. To delete the files now, remove the plugin's directory under `~/.claude/plugins/cache/<marketplace>/<plugin>/` yourself.
+* **MCP sign-ins**: the sign-in tokens for the plugin's MCP servers can remain on your computer, and the uninstall doesn't revoke them. If the service you signed in to lists connected apps, remove Claude Code there.
 * **The marketplace**: if you don't trust the marketplace's owner either, [remove the marketplace](/docs/en/plugins/install#manage-marketplaces) too.
 
 ## Recognize when Claude Code refuses or warns
@@ -104798,7 +104821,7 @@ Before v2.1.211, waking the machine from sleep could cause two sessions to renew
 
 On macOS, Claude Code saves credentials to the login Keychain. When the Keychain rejects the write, such as when it's locked in an SSH session or its password is out of sync with your account password, Claude Code saves your login to the plaintext `~/.claude/.credentials.json` file instead. A Console login that creates an API key fails until the Keychain is writable again.
 
-To make the Keychain writable again and move your login back into the encrypted Keychain:
+To make the Keychain writable again and move your login back into the encrypted Keychain, follow these steps:
 
 **1. Check Keychain access**
 
@@ -104809,6 +104832,8 @@ In the shell you run Claude Code from, run `claude doctor` and look for a warnin
 * **A warning with another fix**: go on to the next step
 
 **2. Unlock the Keychain**
+
+Run this command to unlock the login Keychain:
 
 ```bash theme={null}
 security unlock-keychain ~/Library/Keychains/login.keychain-db
@@ -104822,7 +104847,11 @@ Open Keychain Access, select the `login` keychain, and choose **Edit > Change Pa
 
 **4. Log out and back in**
 
-Once the Keychain is writable again, Claude Code moves the credentials back the next time it writes a credential. To force it now, run `/logout` and then `/login`. Logging out removes all stored credentials, including the plaintext file's contents, saved MCP server logins, and plugin sensitive values, so expect to re-authorize MCP servers and re-enter plugin secrets afterwards. Logging in again stores your login in the Keychain.
+> [!WARNING]
+>
+> When you log out, Claude Code removes credentials such as your login, saved MCP server logins, and plugin secrets from both the Keychain and the plaintext file.
+
+Once the Keychain is writable again, run `/logout`, then run `claude` and log in again to store your login in the Keychain. Afterward, re-authorize your MCP servers and re-enter plugin secrets.
 
 #### Login fails on a network home directory
 
@@ -117372,7 +117401,9 @@ This guide covers how to pick the right approach for your app, the SDK interface
 
 ## Choose an approach
 
-How much session handling you need depends on your application's shape. Session management comes into play when you send multiple prompts that should share context. Within a single `query()` call, the agent already takes as many turns as it needs, and permission prompts and `AskUserQuestion` are [handled in-loop](/docs/en/agent-sdk/user-input) (they don't end the call).
+You manage sessions when you send multiple prompts that should share context.
+
+This table shows what to use for each kind of app:
 
 | What you're building | What to use |
 | :- | :- |
@@ -117380,8 +117411,8 @@ How much session handling you need depends on your application's shape. Session 
 | Multi-turn chat in one process | [`ClaudeSDKClient` (Python) or `continue: true` (TypeScript)](#automatic-session-management). The SDK tracks the session for you with no ID handling. |
 | Pick up where you left off after a process restart | `continue_conversation=True` (Python) / `continue: true` (TypeScript). Resumes the most recent session in the directory, no ID needed. |
 | Resume a specific past session (not the most recent) | Capture the session ID and pass it to `resume`. |
-| Try an alternative approach without losing the original | Fork the session. |
-| Stateless task, don't want anything written to disk | Set [`persistSession: false`](/docs/en/agent-sdk/typescript#options) (TypeScript only). The session exists only in memory for the duration of the call. In Python, set [`CLAUDE_CODE_SKIP_PROMPT_HISTORY`](/docs/en/env-vars) in the `env` option to suppress transcript writes instead. |
+| Try an alternative approach without losing the original | [Fork the session](#fork-to-explore-alternatives). |
+| Task with no local transcript | To skip the transcript, set the [`persistSession`](/docs/en/agent-sdk/typescript#options) option to `false` in TypeScript, or set the [`CLAUDE_CODE_SKIP_PROMPT_HISTORY`](/docs/en/env-vars) variable to `1` in the `env` option in Python. You then can't resume the session, and some session files are [still saved to disk](/docs/en/claude-directory#plaintext-storage). |
 
 ### Continue, resume, and fork
 
@@ -121560,7 +121591,7 @@ Configuration object for the `query()` function.
 | `permissionMode` | [`PermissionMode`](#permissionmode) | `undefined` | Permission mode for the session. If you omit it and nothing else sets a permission mode, such as a [`permissions.defaultMode`](/docs/en/settings-reference#permissions-defaultmode) setting, the session starts in `default`. See [Permission modes](/docs/en/agent-sdk/permissions#permission-modes) |
 | `permissionPromptToolName` | `string` | `undefined` | MCP tool name for permission prompts |
 | `permissionPrompts` | `'host' \| 'none'` | `'host'` | Who answers permission prompts: `'host'` routes them to your [`canUseTool`](#canusetool) callback or the `permissionPromptToolName` tool, and `'none'` [denies the calls that would have prompted](/docs/en/agent-sdk/permissions#how-permissions-are-evaluated). Requires Claude Code v2.1.259 or later |
-| `persistSession` | `boolean` | `true` | When `false`, disables session persistence to disk. Sessions cannot be resumed later |
+| `persistSession` | `boolean` | `true` | When `false`, Claude Code skips writing a transcript to disk, so you can't resume the session later. Some session files are [still saved to disk](/docs/en/claude-directory#plaintext-storage) |
 | `planModeInstructions` | `string` | `undefined` | Custom workflow instructions for plan mode. When `permissionMode` is `'plan'`, this string replaces the default plan-mode workflow body. The CLI adds its plan-mode preamble and a footer that tells Claude how to hand over the plan |
 | `plugins` | [`SdkPluginConfig`](#sdkpluginconfig)`[]` | `[]` | Load custom plugins from local paths. See [Plugins](/docs/en/agent-sdk/plugins) for details |
 | `projectConfigRoot` | `string` | `undefined` | Absolute path of the trusted checkout that `cwd` is a worktree of. Claude Code reads project settings, `.mcp.json`, and the project's `.claude/` commands, agents, skills, workflows, routines, and output styles from this directory instead of `cwd`, and sets `CLAUDE_PROJECT_DIR` to it. Hooks, helper scripts such as `apiKeyHelper`, and stdio MCP servers start with this directory as their working directory. `CLAUDE.md` files and `.claude/rules/` still load from `cwd`. Requires Claude Code v2.1.275 or later |
@@ -121757,7 +121788,8 @@ To change the permission mode mid-session, call the `setPermissionMode()` method
 
 Only some keys take effect mid-session:
 
-* **Applied on the next turn**: `ultracode`, `permissions` rules, `permissions.additionalDirectories`, `hooks`, `skillOverrides`, `fastMode`, `agent`. Switching `agent` also applies that agent's model override and hooks on the next turn. Its system prompt applies on the next turn. In a session that [reuses a recorded system prompt](/docs/en/agent-sdk/modifying-system-prompts#change-the-prompt-of-an-existing-session), it applies once the session is compacted.
+* **Applied on the next turn**: `ultracode`, `permissions` rules, `permissions.additionalDirectories`, `hooks`, `skillOverrides`, `agent`. Switching `agent` also applies that agent's model override and hooks on the next turn. Its system prompt applies on the next turn. In a session that [reuses a recorded system prompt](/docs/en/agent-sdk/modifying-system-prompts#change-the-prompt-of-an-existing-session), it applies once the session is compacted.
+* **Applied by the next turn, and can apply sooner when you turn it off**: `fastMode`
 * **Applied during the current turn**: `model`. If you switch `model` while Claude is working on a turn, the response Claude is already generating finishes on the old model, and the rest of the turn, starting with the next call Claude Code makes to the model, uses the new one. Subagents keep their own model. Before v2.1.212, a mid-turn switch waited for the next turn.
 * **Applied by the next turn**: `effortLevel`. The level applies from Claude Code's next call to the model. If [changing effort keeps the prompt cache](/docs/en/prompt-caching#changing-effort-level), as on Claude Opus 5.5 with an API key or a Claude subscription, expect it on the next turn instead.
 * **No effect mid-session**: the system prompt options. These are resolved once at startup, so the running session keeps the original value even though the call succeeds. To change them, start a new session.
@@ -129523,9 +129555,15 @@ After restoring the conversation or choosing Summarize from here, the original p
 
 Choosing Summarize up to here leaves you at the end of the conversation with the input empty. With either summarize option, a **Summarized conversation** marker appears in the conversation where the compressed messages were.
 
+#### Delete rewound messages
+
+The messages you rewound past stay in the session's [transcript](/docs/en/sessions#where-transcripts-are-stored) until the [retention sweep](/docs/en/claude-directory#cleaned-up-automatically) deletes it, and your prompts stay in your [prompt history](/docs/en/claude-directory#kept-until-you-delete-them).
+
+To delete a project's transcripts, prompt history, and related state, run [`claude purge`](/docs/en/claude-directory#clear-local-data) in your shell. Images and [large text](/docs/en/terminal-config#paste-large-content) you pasted remain after you purge, until the retention sweep deletes them by age. To delete them sooner, delete `~/.claude/paste-cache/` and each session's `images/` folder under [Claude Code's temp directory](/docs/en/claude-directory#session-scratchpad-directory).
+
 #### Rewound messages can return if you exit before your next prompt
 
-To remove the returned messages again, run `/rewind` in the session and select the same prompt, then **Restore conversation**. Before you exit, send Claude a prompt, because Claude Code saves the rewound conversation together with that prompt. Files you restored stay as the rewind left them.
+To remove rewound messages that came back, run `/rewind` in the session, select the prompt you rewound to, then select the **Restore conversation** option. Before you exit, send Claude a prompt. Files you restored stay as the rewind left them.
 
 #### Rewind past a cleared conversation
 
@@ -129655,19 +129693,19 @@ If you mistype a subcommand, Claude Code suggests the closest match and exits wi
 
 ## CLI flags
 
-Customize Claude Code's behavior with these command-line flags. `claude --help` does not list every flag, so a flag's absence from `--help` does not mean it is unavailable.
+Customize Claude Code's behavior with these command-line flags. `claude --help` doesn't list every flag.
 
 | Flag | Description | Example |
 | :- | :- | :- |
 | `--add-dir` | Add additional working directories for Claude to read and edit files. Grants file access; Claude Code [doesn't discover](/docs/en/permissions#additional-directories-grant-file-access-not-configuration) most `.claude/` configuration from these directories. Validates that each path exists as a directory. You can't add most [network paths](/docs/en/errors#working-directory-is-a-network-path), such as `\\server\share`. To persist these directories across sessions, set [`permissions.additionalDirectories`](/docs/en/settings-reference#permissions-additionaldirectories) in settings | `claude --add-dir ../apps ../lib` |
 | `--advisor <model>` | The advisor is deprecated and turns off starting in January 2027. Enable the server-side [advisor tool](/docs/en/advisor) for this session with a model alias, `fable`, `opus`, or `sonnet`, or a full model ID. Takes precedence over the `advisorModel` setting for the session. `fable` requires [Fable access](/docs/en/advisor#choose-an-advisor-model) | `claude --advisor opus` |
 | `--agent` | Specify an agent for the current session (overrides the `agent` setting) | `claude --agent my-custom-agent` |
-| `--agents` | Define custom subagents dynamically via JSON. Accepts the [fields listed for CLI-defined subagents](/docs/en/sub-agents#choose-the-subagent-scope). With `--print`, the value can instead be the path to a JSON file holding the object; the file form requires Claude Code v2.1.281 or later. Claude Code validates the value at startup and exits on an invalid one; see [`Invalid --agents configuration`](/docs/en/errors#invalid-agents-configuration) for the message and for the flags and environment variable that skip the validation. Validation requires Claude Code v2.1.242 or later | `claude --agents '{"reviewer":{"description":"Reviews code","prompt":"You are a code reviewer"}}'` |
+| `--agents` | Define custom subagents dynamically via JSON. Accepts the [fields listed for CLI-defined subagents](/docs/en/sub-agents#choose-the-subagent-scope). With `--print`, the value can instead be the path to a JSON file holding the object; the file form requires Claude Code v2.1.281 or later. If Claude Code exits at startup on an invalid value, see [`Invalid --agents configuration`](/docs/en/errors#invalid-agents-configuration) | `claude --agents '{"reviewer":{"description":"Reviews code","prompt":"You are a code reviewer"}}'` |
 | `--allow-account-switch` | If `claude -p` with `--resume` or `--continue` stops with a `This session was started with` message, add this flag to continue on your current sign-in. Requires Claude Code v2.1.341 or later | `claude -p --continue --allow-account-switch "query"` |
 | `--allow-dangerously-skip-permissions` | Add `bypassPermissions` to the `Shift+Tab` mode cycle without starting in it. While `bypassPermissions` is in the cycle of an interactive terminal session, most edits and commands Claude attempts in plan mode can run with no prompt, before you approve a plan. See [permission modes](/docs/en/permission-modes#skip-all-checks-with-bypasspermissions-mode) | `claude --permission-mode default --allow-dangerously-skip-permissions` |
 | `--allowedTools`, `--allowed-tools` | Tools that execute without prompting for permission, apart from reads from [network paths](/docs/en/permissions#network-paths). See [permission rule syntax](/docs/en/settings-reference#permission-rule-syntax) for pattern matching. To restrict which tools are available, use `--tools` instead. If you name one of the [task-tracking tools](/docs/en/tools-reference#task-tool-availability) here, Claude Code also opts the session in | `"Bash(npm test)" "Read"` |
 | `--append-subagent-system-prompt` | Append custom text to the end of every [subagent](/docs/en/sub-agents)'s system prompt, nested subagents included, apart from a [forked subagent](/docs/en/sub-agents#fork-the-current-conversation), which reuses the conversation's own prompt. Only applies in non-interactive mode with `-p`. Requires Claude Code v2.1.205 or later | `claude -p --append-subagent-system-prompt "Cite file paths in every answer" "query"` |
-| `--append-subagent-system-prompt-file` | Load text from a file and append it to [subagent](/docs/en/sub-agents) system prompts. An alternative to `--append-subagent-system-prompt` for text too long to pass on the command line. The two flags can't be combined. Only applies in non-interactive mode with `-p`. Requires Claude Code v2.1.261 or later | `claude -p --append-subagent-system-prompt-file ./subagent-rules.txt "query"` |
+| `--append-subagent-system-prompt-file` | Load text from a file and append it to [subagent](/docs/en/sub-agents) system prompts. An alternative to `--append-subagent-system-prompt` for text too long to pass on the command line. The two flags can't be combined. Only applies in non-interactive mode with `-p` | `claude -p --append-subagent-system-prompt-file ./subagent-rules.txt "query"` |
 | `--append-system-prompt` | Append custom text to the end of the default system prompt | `claude --append-system-prompt "Always use TypeScript"` |
 | `--append-system-prompt-file` | Load additional system prompt text from a file and append to the default prompt | `claude --append-system-prompt-file ./extra-rules.txt` |
 | `--autocompact <auto\|tokens>` | Set the [auto-compact window](/docs/en/model-config#set-the-auto-compact-window) for this session without changing your saved settings. Accepts the same values as `/autocompact`; that section covers the value forms and what overrides the flag. Requires Claude Code v2.1.221 or later | `claude --autocompact 500k` |
@@ -129678,7 +129716,7 @@ Customize Claude Code's behavior with these command-line flags. `claude --help` 
 | `--channels` | (Research preview) MCP servers whose [channel](/docs/en/channels) notifications Claude should listen for in this session. Space-separated list of `plugin:<name>@<marketplace>` entries. Requires Anthropic authentication through claude.ai or a Console API key | `claude --channels plugin:my-notifier@my-marketplace` |
 | `--chrome` | Enable [Chrome browser integration](/docs/en/chrome) for web automation and testing | `claude --chrome` |
 | `--cloud` | With a task description, create a new [cloud session](/docs/en/claude-code-on-the-web). With a session ID (`session_...` or `cse_...`) or a claude.ai/code URL, queue a message into that existing session instead, with `-p`. See [send a follow-up message](/docs/en/claude-code-on-the-web#send-follow-ups-from-the-cli). | `claude --cloud "Fix the login bug"` |
-| `--continue`, `-c` | Load the most recent conversation in the current directory, including a [background session that has finished](/docs/en/sessions#where-the-session-picker-looks); opening finished background sessions requires Claude Code v2.1.257 or later. Skips sessions created with `claude -p` or the Agent SDK, and sessions whose first prompt was `/loop`. `claude -p --continue` includes `-p`, SDK, and `/loop` sessions. Includes sessions that added this directory with `/add-dir` | `claude --continue` |
+| `--continue`, `-c` | Load the most recent conversation in the current directory, including [finished background sessions](/docs/en/sessions#where-the-session-picker-looks) and sessions that added this directory with `/add-dir`. Skips sessions created with `claude -p` or the Agent SDK, and sessions whose first prompt was `/loop`. To include them, run `claude -p --continue "query"` | `claude --continue` |
 | `--correlation-id <id>` | With `--environment`, pass an ID to the [`spawn-runner` hook](/docs/en/self-hosted-environments-configuration#the-spawn-runner-hook) as `CLAUDE_RUNNER_CORRELATION_ID`. Requires Claude Code v2.1.328 or later | `claude -p "Run the build" --environment ccpool_abc123 --correlation-id build-4821` |
 | `--dangerously-load-development-channels` | Enable [channels](/docs/en/channels-reference#test-during-the-research-preview) that are not on the approved allowlist, for local development. Accepts `plugin:<name>@<marketplace>` and `server:<name>` entries. Prompts for confirmation, so it takes effect in interactive sessions. With `-p`, Claude Code ignores the flag | `claude --dangerously-load-development-channels server:webhook` |
 | `--dangerously-skip-permissions` | Skip permission prompts. Equivalent to `--permission-mode bypassPermissions`. See [permission modes](/docs/en/permission-modes#skip-all-checks-with-bypasspermissions-mode) for what this skips and what still applies. For sessions started with `--bg`, the mode [persists when the supervisor restarts the session](/docs/en/agent-view#permission-mode-model-and-effort) | `claude --dangerously-skip-permissions` |
@@ -129711,12 +129749,12 @@ Customize Claude Code's behavior with these command-line flags. `claude --help` 
 | `--model` | Sets the model for the current session with a [model alias](/docs/en/model-config#model-aliases) such as `sonnet`, `opus`, `haiku`, or `fable`, or a model's full name. Overrides the [`model`](/docs/en/settings-reference#model) setting and [`ANTHROPIC_MODEL`](/docs/en/model-config#environment-variables) | `claude --model claude-sonnet-5` |
 | `--name`, `-n` | Set a display name for the session, shown in `/resume` and the terminal title. You can resume a named session with `claude --resume <name>`. [`/rename`](/docs/en/commands) changes the name mid-session and also shows it on the prompt bar | `claude -n "my-feature-work"` |
 | `--no-chrome` | Disable [Chrome browser integration](/docs/en/chrome) for this session | `claude --no-chrome` |
-| `--no-session-persistence` | Disable session persistence so sessions are not saved to disk and cannot be resumed. Print mode only. The [`CLAUDE_CODE_SKIP_PROMPT_HISTORY`](/docs/en/env-vars) environment variable does the same in any mode | `claude -p --no-session-persistence "query"` |
+| `--no-session-persistence` | In print mode only, skip writing the session's transcript to disk, so you can't resume the session. Some session files are [still saved to disk](/docs/en/claude-directory#plaintext-storage) | `claude -p --no-session-persistence "query"` |
 | `--output-format` | Specify output format for print mode (options: `text`, `json`, `stream-json`) | `claude -p "query" --output-format json` |
-| `--permission-mode` | Begin in a specified [permission mode](/docs/en/permission-modes). Accepts `default`, `acceptEdits`, `plan`, `auto`, `dontAsk`, `bypassPermissions`, or `manual` as an alias for `default`. The `manual` alias selects the permission mode the UI labels Manual and requires Claude Code v2.1.200 or later; `claude --help` lists it in place of `default`, and both values work. Overrides `defaultMode` from settings files. Without this flag or `--dangerously-skip-permissions`, a new session starts in the permission mode described in [which permission mode a session starts in](/docs/en/permission-modes#which-mode-a-session-starts-in), which also covers what a `-p` run starts in | `claude --permission-mode plan` |
+| `--permission-mode` | Begin in a specified [permission mode](/docs/en/permission-modes). Accepts `default`, `acceptEdits`, `plan`, `auto`, `dontAsk`, `bypassPermissions`, or `manual` as an alias for `default`. Overrides `defaultMode` from settings files. Without this flag or `--dangerously-skip-permissions`, see [which permission mode a session starts in](/docs/en/permission-modes#which-mode-a-session-starts-in) | `claude --permission-mode plan` |
 | `--permission-prompt-tool` | Specify an MCP tool to handle permission prompts in non-interactive mode. Pass the full name, such as `mcp__<server>__<tool>`, of a tool on an MCP server that the run loads. Claude Code waits for that tool's MCP server to connect before running the first turn, up to the [`MCP_TIMEOUT`](/docs/en/env-vars) startup timeout, 30 seconds by default. See [what the tool must return](/docs/en/errors#permission-prompt-tool-returned-an-invalid-result). The prompt tool can't approve an MCP tool marked as [requiring user interaction](/docs/en/mcp#require-approval-for-a-specific-tool): Claude Code converts an `allow` result for one to a deny. This restriction requires Claude Code v2.1.199 or later | `claude -p --mcp-config ./mcp.json --permission-prompt-tool mcp__permissions__approve "query"` |
-| `--permission-prompts` | Set who answers permission prompts in print mode. With the default `host`, Claude Code sends them to the Agent SDK host or the `--permission-prompt-tool` tool. Pass `none` when nobody can answer, and Claude Code denies them instead. See [Turn off permission prompts in unattended runs](/docs/en/headless#turn-off-permission-prompts-in-unattended-runs). Requires Claude Code v2.1.259 or later | `claude -p --permission-prompts none "query"` |
-| `--plugin-dir` | Load a plugin from a directory or `.zip` archive, or several from a [folder of plugins](/docs/en/plugins/create#load-a-directory-or-archive-for-one-session), for this session only. Each flag takes one path. Repeat the flag for more paths: `--plugin-dir A --plugin-dir B.zip`. Passing a folder of plugins requires Claude Code v2.1.265 or later | `claude --plugin-dir ./my-plugin` |
+| `--permission-prompts` | Set who answers permission prompts in print mode. With the default `host`, Claude Code sends them to the Agent SDK host or the `--permission-prompt-tool` tool. Pass `none` when nobody can answer, and Claude Code denies them instead. See [Turn off permission prompts in unattended runs](/docs/en/headless#turn-off-permission-prompts-in-unattended-runs) | `claude -p --permission-prompts none "query"` |
+| `--plugin-dir` | Load a plugin from a directory or `.zip` archive, or several from a [folder of plugins](/docs/en/plugins/create#load-a-directory-or-archive-for-one-session), for this session only. Repeat the flag for each path: `--plugin-dir A --plugin-dir B.zip` | `claude --plugin-dir ./my-plugin` |
 | `--plugin-url` | Fetch a plugin `.zip` archive from a URL for this session only. Repeat the flag for multiple plugins, or pass space-separated URLs in a single quoted value | `claude --plugin-url https://example.com/plugin.zip` |
 | `--print`, `-p` | Print response without interactive mode (see [Agent SDK documentation](/docs/en/agent-sdk/overview) for programmatic usage details). For `--resume` on a background session that is still running, see [Resume a running background session](/docs/en/sessions#resume-a-running-background-session) | `claude -p "query"` |
 | `--prompt-suggestions` | Emit a `prompt_suggestion` message with a predicted next user prompt after each turn that generates one; very short conversations can produce none. Requires `--print`, `--output-format stream-json`, and `--verbose`. See [Prompt suggestions](/docs/en/interactive-mode#prompt-suggestions) | `claude -p --prompt-suggestions --output-format stream-json --verbose "query"` |
@@ -129726,7 +129764,7 @@ Customize Claude Code's behavior with these command-line flags. `claude --help` 
 | `--remote-control-session-name-prefix <prefix>` | Prefix for auto-generated [Remote Control](/docs/en/remote-control) session names when no explicit name is set. Defaults to your machine's hostname, producing names like `myhost-graceful-unicorn`. Set `CLAUDE_REMOTE_CONTROL_SESSION_NAME_PREFIX` for the same effect | `claude remote-control --remote-control-session-name-prefix dev-box` |
 | `--replay-user-messages` | Re-emit [most user messages](/docs/en/agent-sdk/typescript#sdkusermessagereplay) from stdin back on stdout for acknowledgment. Requires `--input-format stream-json` and `--output-format stream-json` | `claude -p --input-format stream-json --output-format stream-json --verbose --replay-user-messages` |
 | `--restricted` | Restricted mode for evaluation harnesses: removes WebFetch and built-in tools that run commands or code. Hooks, plugins, and MCP servers you pass with flags can still run commands. To keep a removed tool, name it individually in `--tools`. Confines built-in file tools to the [working directories](/docs/en/permissions#working-directories) and some of Claude Code's own files, loads only [managed settings](/docs/en/managed-settings) and `--settings`, and refuses [`bypassPermissions`](/docs/en/permission-modes#skip-all-checks-with-bypasspermissions-mode) and [new cloud sessions](/docs/en/errors#cloud-sessions-cannot-be-created-from-a-restricted-session). Requires v2.1.248 or later | `claude --restricted -p "query"` |
-| `--resume`, `-r` | Resume a specific session by ID or name, or show an interactive picker to choose a session. In place of an ID, you can pass the absolute path to a session's `.jsonl` [transcript file](/docs/en/sessions#where-transcripts-are-stored). The picker and name search include sessions that added this directory with `/add-dir`. When you pass a session ID, Claude Code searches the current project directory and its git worktrees, then every other project on this machine. Before v2.1.223, the ID search covered only the current project directory and its git worktrees. [Background sessions](/docs/en/agent-view) appear in the picker marked with `bg`. Resuming one that is still running [opens that session](/docs/en/sessions#resume-a-running-background-session) in this terminal through `claude attach`, and a prompt you pass on the command line goes to it as its next turn. Before v2.1.285, Claude Code refused and printed the `claude attach` command to run instead | `claude --resume auth-refactor` |
+| `--resume`, `-r` | Resume a specific session by ID or name, or show an interactive picker to choose a session. In place of an ID, you can pass the absolute path to a session's `.jsonl` [transcript file](/docs/en/sessions#where-transcripts-are-stored). See [Where the session picker looks](/docs/en/sessions#where-the-session-picker-looks) and [Resume a running background session](/docs/en/sessions#resume-a-running-background-session) | `claude --resume auth-refactor` |
 | `--safe-mode` | Start with your customizations disabled to troubleshoot a broken configuration. Authentication, model selection, built-in tools, and permissions work normally, which differs from [`--bare`](/docs/en/headless#start-faster-with-bare-mode). [Some managed configuration stays on](/docs/en/debug-your-config#test-against-a-clean-configuration). Useful for checking whether a customization is what triggers [automatic model fallback](/docs/en/model-config#automatic-model-fallback). Sets [`CLAUDE_CODE_SAFE_MODE`](/docs/en/env-vars) | `claude --safe-mode` |
 | `--session-id` | Use a specific session ID for the conversation (must be a valid UUID) | `claude --session-id "550e8400-e29b-41d4-a716-446655440000"` |
 | `--setting-sources` | Comma-separated list of setting sources to load (`user`, `project`, `local`). See [agent view](/docs/en/agent-view#what-carries-over-when-you-background) and [agent teams](/docs/en/agent-teams#context-and-communication) for the sessions you start from this one that inherit the list | `claude --setting-sources user,project` |
@@ -129741,7 +129779,7 @@ Customize Claude Code's behavior with these command-line flags. `claude --help` 
 | `--tools` | Restrict which built-in tools Claude can use. Use `""` to disable all, `"default"` for the default set, or tool names like `"Bash,Edit,Read"`. On macOS, Linux, and WSL, the default set leaves out `Glob` and `Grep`, as described under [Glob tool behavior](/docs/en/tools-reference#glob-tool-behavior). If you name one of the [task-tracking tools](/docs/en/tools-reference#task-tool-availability) here, Claude Code also opts the session in. The flag doesn't affect MCP tools; to deny those too, use `--disallowedTools "mcp__*"`. A list that omits [`EndConversation`](/docs/en/tools-reference#endconversation-tool-behavior) doesn't remove it; `""` removes it only when no MCP tools remain | `claude --tools "Bash,Edit,Read"` |
 | `--verbose` | Enable verbose logging, shows full turn-by-turn output. Overrides the [`viewMode`](/docs/en/settings-reference#viewmode) setting for this session | `claude --verbose` |
 | `--version`, `-v` | Output the version number | `claude -v` |
-| `--worktree`, `-w` | Start Claude in an isolated [git worktree](/docs/en/worktrees) at `<repo>/.claude/worktrees/<name>`. If you don't give a name, Claude Code generates one. Pass `#<number>`, a GitHub pull request URL, or a GitLab merge request URL to [fetch that PR or MR from `origin` and branch the worktree from it](/docs/en/worktrees#branch-from-a-pull-request). Branching from a GitLab merge request requires Claude Code v2.1.233 or later | `claude -w feature-auth` |
+| `--worktree`, `-w` | Start Claude in an isolated [git worktree](/docs/en/worktrees) at `<repo>/.claude/worktrees/<name>`. If you don't give a name, Claude Code generates one. Pass `#<number>`, a GitHub pull request URL, or a GitLab merge request URL to [fetch that PR or MR from `origin` and branch the worktree from it](/docs/en/worktrees#branch-from-a-pull-request) | `claude -w feature-auth` |
 
 ### System prompt flags
 
@@ -131323,7 +131361,7 @@ In the table below, `<arg>` indicates a required argument and `[arg]` indicates 
 | `/eval-builder [question]` | **[Skill](/docs/en/skills#bundled-skills).** [Test `/code-review`](/docs/en/eval-builder) on your repository's past bugs and tune `REVIEW.md` from the results, or [test a Claude Approvals custom classifier](/docs/en/eval-builder#test-a-claude-approvals-classifier). Requires a Claude subscription sign-in, Claude Code v2.1.346 or later, and [feature-flag fetching](/docs/en/env-vars#features-that-need-feature-flag-fetching) |
 | `/exit` | Exit the CLI. In an attached [background session](/docs/en/agent-view#attach-to-a-session), this detaches and the session keeps running. Alias: `/quit` |
 | `/export [filename]` | Export the current conversation as plain text. With a filename, writes directly to that file, and on v2.1.327 or later refuses one that already exists. Without, opens a dialog to copy to clipboard or save to a file |
-| `/fast [on\|off]` | Toggle [fast mode](/docs/en/fast-mode) on or off. Run it while Claude is responding and Claude Code toggles fast mode without waiting for the turn to end, though the running turn finishes at its original speed. Before v2.1.242, Claude Code decided from a feature flag it fetched from Anthropic whether to run the command mid-turn or queue it until the turn finished, and always queued it in a session that doesn't [fetch feature flags](/docs/en/env-vars#features-that-need-feature-flag-fetching). Availability in non-interactive mode with `-p` is limited; see [Toggle fast mode](/docs/en/fast-mode#toggle-fast-mode) |
+| `/fast [on\|off]` | Toggle [fast mode](/docs/en/fast-mode) on or off, including [while Claude is working](/docs/en/fast-mode#toggle-fast-mode-while-claude-is-working). Availability in non-interactive mode with `-p` is limited; see [Toggle fast mode](/docs/en/fast-mode#toggle-fast-mode) |
 | `/feedback [report]` | Send product feedback about Claude Code. Opens the same dialog as [`/bug`](#all-commands), with the same consent step, sending rules, and mid-turn behavior. For feedback drafts that Claude saved earlier, see [SendFeedback tool behavior](/docs/en/tools-reference#sendfeedback-tool-behavior) |
 | `/fewer-permission-prompts` | **[Skill](/docs/en/skills#bundled-skills).** Scan your transcripts for common read-only Bash and MCP tool calls, then add a prioritized allowlist to project `.claude/settings.json` to reduce permission prompts |
 | `/focus` | Toggle the focus view, which shows only your last prompt, a one-line tool-call summary with edit diffstats, and the final response. In the terminal, `/focus` requires [fullscreen rendering](/docs/en/fullscreen) and stays in effect across sessions; set [`viewMode`](/docs/en/settings-reference#viewmode) in settings to override it. From a Remote Control client, `/focus` [lasts for the current session only](/docs/en/remote-control#limitations) and requires Claude Code v2.1.281 or later |
@@ -132164,7 +132202,13 @@ When you disable fast mode with `/fast` again, you remain on your current model.
 
 ### Toggle fast mode while Claude is working
 
-You can run `/fast` while Claude is working, and the speed change takes effect from your next turn. If turning fast mode on also switches your model, Claude Code uses the new model from its next request in the running turn.
+You can turn fast mode off or on with `/fast` while Claude is working:
+
+* **Off**: the running turn and any running [subagents](/docs/en/sub-agents) or [in-process teammates](/docs/en/agent-teams#choose-a-display-mode) use standard speed from their next request to the model. Before v2.1.354, the running turn and its subagents could finish in fast mode.
+* **On**: if the running turn started at standard speed, fast mode takes effect from your next turn.
+* **Back on**: when you turn fast mode back on during a turn that started in fast mode, that turn returns to fast mode from its next request.
+
+If Claude Code also [switches your model](#toggle-fast-mode) when you turn fast mode on, it uses the new model from its next request in the running turn.
 
 ### Switch models while fast mode is on
 
@@ -138330,7 +138374,7 @@ Claude Code runs some commands as soon as you send them instead of queueing them
 
 * [`/model`](/docs/en/model-config#setting-your-model): once you confirm the [cache warning](/docs/en/prompt-caching#switching-models), if Claude Code shows one, Claude Code uses the new model from the next request it makes in that turn
 * `/effort`: the next message you send runs at the new level. To [start it in the turn Claude is already working on](/docs/en/model-config#when-a-new-effort-level-starts), queue a message while Claude is running tool calls
-* [`/fast`](/docs/en/fast-mode#toggle-fast-mode): Claude Code keeps the fast mode setting that was active when the turn started, so your speed change applies from your next turn. If turning fast mode on also [switches your model](/docs/en/prompt-caching#turning-on-fast-mode), Claude Code uses the new model from its next request in that turn
+* `/fast`: the speed changes by your next turn, and [can change sooner when you turn fast mode off](/docs/en/fast-mode#toggle-fast-mode-while-claude-is-working). If turning fast mode on also [switches your model](/docs/en/prompt-caching#turning-on-fast-mode), Claude Code uses the new model from its next request in the running turn
 
 ### Background a session with messages queued
 
